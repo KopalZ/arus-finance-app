@@ -24,7 +24,7 @@ export function AccountsSummarySection({
   hasUnknownBalances,
 }: AccountsSummarySectionProps) {
   const balanceByAccountId = new Map(balances.map((view) => [view.accountId, view]));
-  const activeAccounts = accounts.filter((acc) => acc.isActive && acc.deletedAt === null);
+  const activeAccounts = accounts.filter((acc) => acc.isActive);
 
   return (
     <section className="w-full min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs">

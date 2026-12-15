@@ -162,10 +162,10 @@ describe("Step 3 — Account Management & Valuation Service Tests", () => {
 
     const balanceBefore = computeAccountBalance(bca, transactionsBefore, adjustments);
 
-    // 7. Deactivate without setting deletedAt
+    // 7. Deactivate using single lifecycle status isActive without deletedAt
     const deactivated = await accSvc.deactivate(bca.id);
     expect(deactivated.isActive).toBe(false);
-    expect(deactivated.deletedAt).toBeNull();
+    expect("deletedAt" in deactivated).toBe(false);
 
     const activeOnly = await accSvc.list({ includeInactive: false });
     expect(activeOnly.some((acc) => acc.id === bca.id)).toBe(false);
@@ -200,7 +200,6 @@ describe("Step 3 — Account Management & Valuation Service Tests", () => {
     // Reactivate restores usability
     const reactivated = await accSvc.reactivate(bca.id);
     expect(reactivated.isActive).toBe(true);
-    expect(reactivated.deletedAt).toBeNull();
   });
 
   it("9-12. computes investment valuation from historical value, preserves income/expense, treats transfer contributions properly, and blocks backdated entries", async () => {

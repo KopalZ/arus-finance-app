@@ -1,4 +1,5 @@
 import { Navigate, createBrowserRouter } from "react-router-dom";
+import { GuestRoute, ProtectedRoute } from "../components/auth/ProtectedRoute";
 import { AppLayout } from "../components/layout/AppLayout";
 import { AccountsPage } from "../pages/AccountsPage";
 import { CategoriesPage } from "../pages/CategoriesPage";
@@ -15,44 +16,54 @@ export const router = createBrowserRouter([
     element: <Navigate to="/app/dashboard" replace />,
   },
   {
-    path: "/login",
-    element: <LoginPage />,
-  },
-  {
-    path: "/register",
-    element: <RegisterPage />,
-  },
-  {
-    path: "/app",
-    element: <AppLayout />,
+    element: <GuestRoute />,
     children: [
       {
-        index: true,
-        element: <Navigate to="/app/dashboard" replace />,
+        path: "/login",
+        element: <LoginPage />,
       },
       {
-        path: "dashboard",
-        element: <DashboardPage />,
+        path: "/register",
+        element: <RegisterPage />,
       },
+    ],
+  },
+  {
+    element: <ProtectedRoute />,
+    children: [
       {
-        path: "accounts",
-        element: <AccountsPage />,
-      },
-      {
-        path: "transactions",
-        element: <TransactionsPage />,
-      },
-      {
-        path: "categories",
-        element: <CategoriesPage />,
-      },
-      {
-        path: "reports",
-        element: <ReportsPage />,
-      },
-      {
-        path: "settings",
-        element: <SettingsPage />,
+        path: "/app",
+        element: <AppLayout />,
+        children: [
+          {
+            index: true,
+            element: <Navigate to="/app/dashboard" replace />,
+          },
+          {
+            path: "dashboard",
+            element: <DashboardPage />,
+          },
+          {
+            path: "accounts",
+            element: <AccountsPage />,
+          },
+          {
+            path: "transactions",
+            element: <TransactionsPage />,
+          },
+          {
+            path: "categories",
+            element: <CategoriesPage />,
+          },
+          {
+            path: "reports",
+            element: <ReportsPage />,
+          },
+          {
+            path: "settings",
+            element: <SettingsPage />,
+          },
+        ],
       },
     ],
   },

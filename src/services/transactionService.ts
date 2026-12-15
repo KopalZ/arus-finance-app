@@ -39,9 +39,13 @@ export interface ITransactionService {
 }
 
 export class MockTransactionService implements ITransactionService {
-  private items: LedgerTransaction[] = INITIAL_MOCK_TRANSACTIONS.map((item) => ({
-    ...item,
-  }));
+  private readonly seedItems: readonly LedgerTransaction[];
+  private items: LedgerTransaction[];
+
+  constructor(initialItems: readonly LedgerTransaction[] = INITIAL_MOCK_TRANSACTIONS) {
+    this.seedItems = initialItems.map((item) => ({ ...item }));
+    this.items = this.seedItems.map((item) => ({ ...item }));
+  }
 
   async list(options?: { includeDeleted?: boolean }): Promise<LedgerTransaction[]> {
     const includeDeleted = options?.includeDeleted ?? false;
@@ -233,7 +237,7 @@ export class MockTransactionService implements ITransactionService {
   }
 
   async reset(): Promise<LedgerTransaction[]> {
-    this.items = INITIAL_MOCK_TRANSACTIONS.map((item) => ({ ...item }));
+    this.items = this.seedItems.map((item) => ({ ...item }));
     return this.list();
   }
 }

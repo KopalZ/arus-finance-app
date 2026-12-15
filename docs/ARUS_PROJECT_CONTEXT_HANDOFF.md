@@ -4,9 +4,9 @@
 Arus with another AI assistant (including Gemini) if the current
 assistant is unavailable or reaches a usage limit.
 
-**Last updated:** 7 December 2026\
-**Project name:** Arus (working name)\
-**Current phase:** Phase 1 --- frontend prototype, mock data only
+**Last updated:** 9 December 2026\
+**Project name:** Arus\
+**Current phase:** Step 5.2.1 --- Frontend Step 1--4 complete (Indonesian UI, pure accounting engine, async mock services); Step 5.1 database/RLS design finalized; Supabase client initialized (`src/lib/supabase.ts`), live Auth/SQL/Gmail not yet connected at runtime
 
 ------------------------------------------------------------------------
 
@@ -310,244 +310,93 @@ before implementation or launch decisions.
 
 ------------------------------------------------------------------------
 
-## 7. Current Phase 1 status
+## 7. Current Implementation Status (Updated through Step 5.2.1)
 
-Phase 1 is a frontend prototype using mock data only.
+The frontend ledger (`Step 1` through `Step 4`) and Supabase client configuration (`Step 5.2.1`) are complete, while database/Auth/service runtime wiring remains backed by in-memory mock services (`AppStateContext`) until subsequent Step 5.2 stages are executed.
 
-No real Supabase backend, real authentication, or Gmail connection
-should be assumed to exist yet.
+No live Supabase Auth session, live PostgreSQL persistence, live RLS enforcement, or Gmail extraction pipeline exists at runtime yet.
 
-### Reported implementation stack
+### Implemented Stack
 
--   React + TypeScript + Vite
--   Tailwind CSS
--   React Router
--   lucide-react
--   Recharts
--   Mock data and frontend service abstraction
+-   React 19 + TypeScript strict (`tsconfig.app.json`) + Vite 8
+-   Tailwind CSS v4 + `@fontsource/inter`
+-   React Router v7 (`src/app/router.tsx`)
+-   `lucide-react` + Recharts
+-   `@supabase/supabase-js` (`^2.120.0`, added in Step 5.2.1)
+-   Vitest (`^5.1.2`) for accounting domain and async service unit tests
 
-### Reported pages
+### Implemented Pages & Core Modules
 
--   Login
--   Register
--   Dashboard
--   Transactions
--   Reports
--   Settings
+-   **Auth UI Prototypes (Client-only):** `LoginPage` (`/login`), `RegisterPage` (`/register`) --- still demo/mock flows without Supabase Auth.
+-   **Ledger & Reporting:** `DashboardPage` (`/app/dashboard`), `TransactionsPage` (`/app/transactions`), `ReportsPage` (`/app/reports`), `SettingsPage` (`/app/settings`).
+-   **Step 1 & 1.5 --- Pure Accounting Engine (`src/domain/accounting/`):**
+    -   `calculations.ts`, `validation.ts`, `date.ts`, `types.ts`.
+    -   BigInt integer-cent arithmetic (`toCents` / `fromCents`, scale 100) compatible with PostgreSQL `NUMERIC(20,2)` up to `MAX_SAFE_MONETARY_AMOUNT = 90_071_992_547_409.91`.
+-   **Step 2 & 2.1 --- Async Mock Service Layer & Data Migration:**
+    -   Promise-based interfaces and mock services in `src/services/`: `accountService.ts`, `categoryService.ts`, `transactionService.ts`, `adjustmentService.ts`, consuming `src/data/mockData.ts`.
+-   **Step 3 --- Account Management UI:**
+    -   `src/pages/AccountsPage.tsx` (`/app/accounts`), `AccountDialog.tsx`, `ConfirmAccountStatusDialog.tsx`, `ValuationDialog.tsx`, `InvestmentHistoryModal.tsx`.
+    -   Supports 5 asset types (`CASH`, `BANK`, `E_WALLET`, `INVESTMENT`, `OTHER`), distinguishes `openingBalance: null` (`BALANCE_UNKNOWN` / `"Belum diatur"`) vs `0` (`KNOWN`), non-destructive `deactivate`/`reactivate`, `VALUATION` adjustment recording with live `previewValuation()`, and blocks backdated valuation when `hasSubsequentEntries = true`.
+-   **Step 4 --- Category Management UI:**
+    -   `src/pages/CategoriesPage.tsx` (`/app/categories`), `CategoryDialog.tsx`, `ConfirmCategoryStatusDialog.tsx`.
+    -   Supports `INCOME` and `EXPENSE` categories, rejects `TRANSFER` as a category type, enforces case-insensitive uniqueness per `(userId, categoryType)`, implements `reactivate(id)`, preserves historical category references & report breakdowns when deactivated, and implements `preservedCategoryId` in `validation.ts` / `TransactionDialog.tsx` (`preservedAccountId` for historical edits on deactivated accounts is designed/scheduled for Step 5.2 Tahap 9).
+-   **Step 5.1 --- Finalized Database & Security Architecture (Docs Only, No SQL Executed Yet):**
+    -   `docs/ARUS_DATABASE_SCHEMA.md`, `docs/ARUS_RLS_SECURITY_DESIGN.md`, `docs/ARUS_SUPABASE_MIGRATION_PLAN.md`.
+    -   Separates 5 Core Ledger V1 tables (`profiles`, `accounts`, `categories`, `transactions`, `account_adjustments`) from Gmail tables/columns (`email_connections`, `transaction_sources`, `processing_logs`, `email_connection_id`), which are deferred to the Gmail integration phase.
+    -   Enforces cross-table ownership and type integrity via composite foreign keys (`accounts(user_id, id)` and `categories(user_id, id, category_type)` with `MATCH SIMPLE`), column-level `GRANT INSERT` & `GRANT UPDATE` privileges, shared `SELECT ... FOR UPDATE` account locking triggers with `TG_OP` branching and deterministic `ORDER BY id ASC` ordering, `record_investment_valuation` RPC (`SECURITY INVOKER`) paired with anti-bypass `BEFORE INSERT` trigger on `account_adjustments`, `handle_new_user()` provisioning trigger (`AFTER INSERT ON auth.users`, `SECURITY DEFINER`, `SET search_path = ''`, schema-qualified names, restricted `EXECUTE`), opening balance transition rule `TR-5.1-03` (`NULL -> known` allowed with pre-baseline exclusion and pre-baseline restore rejection; subsequent edits locked once baseline is known if history exists), append-only `account_adjustments` (no `deleted_at` or `updated_at`), and finalized `Restricted User Deletion` for V1 (`profiles.id -> auth.users.id` `ON DELETE CASCADE`; child domain/financial/audit FKs `ON DELETE RESTRICT`).
+-   **Step 5.2.1 --- Supabase Client Setup:**
+    -   Installed `@supabase/supabase-js` (`^2.120.0`).
+    -   Created centralized client in `src/lib/supabase.ts` (`getSupabaseClient()`, `validateSupabaseEnv()`, `isSupabaseConfigured()`) using `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (explicitly rejecting `sb_secret_` / `service_role` keys) and typed env declarations in `src/vite-env.d.ts`.
 
-### Latest reported architecture-alignment changes (7 December 2026)
+### Latest Verification Metrics
 
-Antigravity reported: - Created `src/types/integration.ts`. - Created
-`src/config/features.ts`. - Created `docs/ARCHITECTURE.md`. - Updated
-`src/types/transaction.ts`. - Updated `src/data/mockData.ts`. - Updated
-`src/services/transactionService.ts`. - Updated
-`src/pages/SettingsPage.tsx`. - Updated `README.md`.
+-   **Vitest (`npm test` / `vitest run`):** **4 test files / 28 test cases passing** (0 failed, 0 skipped), running against pure domain logic and in-memory mock services:
+    -   `src/domain/accounting/__tests__/accounting.test.ts`: **16 tests**
+    -   `src/services/__tests__/services.test.ts`: **4 tests**
+    -   `src/services/__tests__/accountManagement.test.ts`: **4 tests** (covering 12 Step 3 scenarios)
+    -   `src/services/__tests__/categoryManagement.test.ts`: **4 tests** (covering 12 Step 4 scenarios)
+-   **Static Checks (verified after Step 5.2.1):**
+    -   `npx tsc -b --noEmit` --- passed, 0 errors.
+    -   `npm run lint` (`eslint .`) --- passed, 0 errors and 0 warnings.
+    -   `npm run build` (`tsc -b && vite build`) --- passed.
 
-Specific reported changes: - Frontend-safe `EmailConnectionSummary`,
-`FeatureFlags`, and `GmailRolloutStage` types. - `PHASE_1_FEATURES` sets
-`gmailIntegrationEnabled: false` and `gmailRolloutStage: "disabled"`. -
-`UserProfile` has an `id` typed as UUID. - `Transaction` has `userId`
-and optional `emailConnectionId`. - Mock profile uses UUID
-`00000000-0000-4000-8000-000000000001`. - Mock transactions have
-`userId`. - `DEFAULT_EMAIL_CONNECTIONS` is exported. - Settings
-describes Gmail as disabled/planned and explains server-side feature
-flags, multi-account support, External OAuth Testing, and Google
-verification requirements. - README links to `docs/ARCHITECTURE.md`.
+### Explicit Current Runtime Boundaries
 
-Reported verification: - `npx tsc -b --noEmit` --- passed, 0 errors. -
-`npm run lint` --- passed, 0 errors and 0 warnings. - `npm run build`
---- passed.
-
-**Important interpretation:** These changes prepare frontend contracts
-and documentation. They do NOT mean multi-user authentication, RLS,
-backend feature flags, encrypted tokens, or Gmail integration have
-already been implemented.
-
-------------------------------------------------------------------------
-
-## 8. Latest visual inspection --- 7 December 2026
-
-The user opened the app locally and shared screenshots of Login,
-Register, Dashboard, Transactions, Reports, and Settings.
-
-### General assessment
-
-The visual foundation is good: - Consistent light finance-SaaS visual
-language. - Clear typography and hierarchy. - Consistent
-navigation/sidebar. - Cards, tables, and charts are reasonably
-structured. - Dark navy primary actions and green/red financial
-semantics are coherent. - No need for a complete redesign at this stage.
-
-### Observations from screenshots
-
-#### Login
-
--   Split-screen layout with brand/value proposition on the left and
-    sign-in card on the right.
--   The email and masked password appeared prefilled in the screenshot
-    (`raka.pratama@arus.id`).
--   There is a notice that authentication is not connected and
-    submitting opens the demo workspace.
--   For a mock demo, explicitly documenting demo credentials is
-    safer/clearer than leaving a prefilled password. For real
-    authentication, never prefill a password.
-
-#### Register
-
--   Registration form includes name, email, password, confirmation, and
-    a prototype terms acknowledgement.
--   Notice correctly says registration validates locally and opens an
-    in-memory workspace without creating a database account.
--   Verify responsive behavior and form validation.
--   Ensure copy clearly distinguishes prototype registration from real
-    account creation.
-
-#### Dashboard
-
--   Four summary metrics: total balance, monthly income, monthly
-    expenses, monthly cash flow.
--   Income/expense comparison chart and expense breakdown donut chart.
--   Recent transactions section lower on the page.
--   The screen is visually clear and information hierarchy is good.
--   Explain the definition of total balance, including whether an
-    opening balance exists or it is derived from cumulative mock
-    transactions.
-
-#### Transactions
-
--   Search, type/category filters, date range inputs, totals,
-    transaction table, and edit/delete actions.
--   A second "Add transaction" button appears in the page body while
-    another is already in the global header. Consider keeping one
-    primary action to reduce duplication.
--   Verify add/edit/delete, filters, sorting, and CSV export behavior,
-    not just appearance.
--   Check small-screen table behavior (responsive table, horizontal
-    scroll, or card layout).
-
-#### Reports
-
--   Period income, expenses, net cash flow, summary insights,
-    income/expense chart, expense breakdown.
--   "Net retention rate" is potentially unclear or nonstandard in this
-    personal-finance context. Consider "Savings rate" / "Persentase
-    pendapatan tersisa", but only if the actual formula matches.
--   Explain calculation: if net cash flow = income minus expenses,
-    savings rate may be net cash flow divided by income. Do not rename
-    without checking the implementation.
--   Check whether report date range/period controls are available and
-    whether export is present as intended.
-
-#### Settings
-
--   Profile information, currency preference, theme preference, Gmail
-    synchronization.
--   Gmail is visibly marked "Not connected"; Connect Gmail is disabled
-    in Phase 1.
--   Gmail explanation mentions provider adapter, decoupled parsing
-    pipeline, multiple connected accounts, server-side feature flags,
-    External OAuth Testing, and Google verification.
--   This is directionally consistent with the architecture.
--   Check whether profile and preferences actually persist during the
-    prototype session; UI alone does not prove persistence.
-
-### Cross-page concerns
-
-1.  UI is currently English. Decide whether Bahasa Indonesia should be
-    the default for the target users, with English as a later language
-    option if desired.
-2.  Screenshots are desktop-sized. Mobile/responsive behavior has not
-    yet been verified.
-3.  Mock data uses a sample identity, "Raka Pratama", and a demo email.
-    Replace with a neutral clearly labeled demo identity if appropriate;
-    do not confuse it with the real owner.
-4.  Data consistency observed in screenshots:
-    -   Total income shown: Rp38,600,000.
-    -   Total expenses shown: Rp30,150,000.
-    -   Difference: Rp8,450,000, matching the displayed total balance.
-    -   December income: Rp6,500,000.
-    -   December expenses: Rp3,250,000.
-    -   December net cash flow: +Rp3,250,000.
-    -   December savings/retention percentage shown: 50%. These figures
-        appear arithmetically consistent, but inspect the actual
-        calculation logic and the meaning of "total balance".
-5.  The visual inspection is not a functional QA pass. Interactions,
-    edge cases, mobile layout, keyboard accessibility, and persistence
-    still need testing.
-
-### Current visual recommendation
-
-Do not redesign from scratch. Keep the current visual system and perform
-a targeted UX polish: - Decide default language (likely Indonesian for
-local initial audience). - Clarify demo credentials and prototype
-notices. - Remove duplicate Add transaction action if redundant. -
-Verify the "Net retention rate" formula and label. - Define balance
-semantics. - Inspect mobile and tablet layouts. - Test every major
-interaction.
+-   **Supabase Auth (`LoginPage` / `RegisterPage` / `ProtectedRoute`):** Not yet implemented at runtime; login/registration are still local client prototypes.
+-   **Live PostgreSQL Schema, RLS, & `Supabase*Service`:** Not yet deployed to Supabase Cloud; `AppStateContext` still reads from `Mock*Service` + `mockData.ts`.
+-   **5-Stage Gmail Email Pipeline & Token Encryption:** Not yet implemented (`PHASE_1_FEATURES.gmailIntegrationEnabled = false`, `gmailRolloutStage = "disabled"`). No real bank notification email dataset or parser benchmark metrics exist in the repository yet.
 
 ------------------------------------------------------------------------
 
-## 9. Recommended implementation roadmap
+## 8. Visual Inspection & Responsive Status
 
-Keep this order unless repository inspection reveals a blocking issue.
+### Historical Phase 1 Baseline (7 December 2026)
 
-### Phase 1 --- Finish frontend prototype
+Earlier desktop screenshots were captured during Phase 1 (before Step 2--4 localization, accounting migration, and mobile polish). Several findings from that initial review have since been addressed in code:
+-   UI copy across dashboard, transactions, reports, accounts, categories, and settings has been localized to Bahasa Indonesia.
+-   Duplicate transaction-add triggers, savings-rate labeling (`Rasio tabungan`), opening-balance semantics (`BALANCE_UNKNOWN` vs `0`), and mobile layout padding/overflow fixes were addressed in Steps 2--4.
+-   **Pending Browser Verification:** Live Chrome DevTools visual inspection on Steps 3--4 (`1440x900`, `768x1024`, `390x844`, `360x800`) could not run on the local host due to missing Chrome `DevToolsActivePort`; manual browser QA should still confirm live responsive rendering when remote debugging or manual browser review is available.
 
--   Inspect all screens in browser.
--   Test desktop, tablet, and mobile.
--   Test login/register demo flow.
--   Test transaction CRUD, filters, sorting, and CSV export.
--   Test report calculations and settings interactions.
--   Fix UX issues.
--   Keep mock data isolated behind service abstractions.
--   Do not add real OAuth/backend prematurely.
+------------------------------------------------------------------------
 
-### Phase 2 --- Supabase foundation
+## 9. Recommended Implementation Roadmap (Current Position)
 
--   Create hosted Supabase development project.
--   Configure environment variables safely.
--   Design schema and migrations.
--   Implement Supabase Auth.
--   Add profiles and user ownership.
--   Enable and test RLS for every user-owned table.
--   Replace mock auth/data services with real services behind existing
-    abstractions.
--   Test two separate users to prove data isolation.
+Follow `docs/ARUS_SUPABASE_MIGRATION_PLAN.md` (no Docker, no local database):
 
-### Phase 3 --- Real manual transaction ledger
+### Completed
+-   **Steps 1--4:** Domain engine, mock data & async services, Indonesian UI, Accounts & Valuation UI, Categories UI.
+-   **Step 5.0--5.1:** Backend readiness audit, finalized schema/RLS/security architecture docs, and GitHub private checkpoint (`KopalZ/arus-finance-app`, branch `main`).
+-   **Step 5.2.1:** `@supabase/supabase-js` installation and `src/lib/supabase.ts` client setup.
 
--   Implement create/read/update/delete against PostgreSQL.
--   Implement categories and preferences as appropriate.
--   Implement robust validation.
--   Implement search/filter/sort/pagination if needed.
--   Implement CSV export.
--   Verify that one user cannot read or modify another user's records.
--   Verify calculations against known examples.
+### Next Up --- Step 5.2 (Supabase Cloud Core Ledger & Auth)
+-   Apply 5-table schema, constraints, triggers, RPC (`record_investment_valuation`), and RLS policies via Supabase Cloud SQL Editor (Stages 1--3 of migration plan).
+-   Implement `AuthContext` + `ProtectedRoute`, service registry (`src/services/index.ts`), and `Supabase*Service` migrations for `CategoryService`, `AccountService`, `TransactionService`, and `AdjustmentService`, including `preservedAccountId`, retiring `archive()`, and locking `account_adjustments` against deletion.
+-   Verify multi-user RLS isolation, `INSERT` system-column spoofing rejection (`42501`), concurrency/anti-deadlock tests, and full Auth flows (including Email Confirmation before external testing/production).
 
-### Phase 4 --- Gmail integration for authorized owner/test accounts
-
--   Create Google Cloud External OAuth Testing setup.
--   Add authorized test account(s).
--   Implement OAuth adapter and secure callback flow.
--   Request only `gmail.readonly`.
--   Store credentials securely server-side.
--   Implement Gmail provider and message retrieval.
--   Implement parser/normalizer/validator/deduplicator independent of
-    OAuth.
--   Add processing logs and review queue.
--   Implement scheduled sync only after manual sync and idempotency
-    work.
--   Handle token expiry/revocation and user disconnect.
-
-### Phase 5 --- Deployment and security hardening
-
--   Deploy frontend and backend configuration.
--   Configure production secrets and redirect URLs.
--   Add monitoring and error handling.
--   Review privacy, data retention, and user consent.
--   Complete required Google OAuth verification/security steps before
-    broad public rollout.
--   Keep test and production projects separate.
+### Future --- Gmail Integration & Production Hardening
+-   Add `email_connections`, `transaction_sources`, `processing_logs`, `email_connection_id`, and Google OAuth External Testing (`gmail.readonly`) with server-side encrypted token storage.
+-   Build the decoupled 5-stage pipeline (retrieval, rule-based parser, normalizer, validator, deduplicator, and quarantine/review queue) and evaluate against real bank email datasets.
+-   Deploy frontend SPA to Cloudflare Pages connected to a separate Supabase Cloud production project.
 
 ------------------------------------------------------------------------
 
@@ -578,31 +427,16 @@ Keep this order unless repository inspection reveals a blocking issue.
 
 ## 11. What the next assistant should do first
 
-1.  Read this handoff.
-2.  Ask the user for the current repository or inspect the available
-    project files before making assumptions.
-3.  Confirm the current branch and working tree before broad edits.
-4.  Continue with targeted Phase 1 visual/functional QA, especially
-    mobile layout and transaction interactions.
-5.  Do not jump straight to Gmail OAuth.
-6.  If a major architecture decision is needed, explain options and
-    trade-offs in Indonesian before asking the user to choose.
-7.  When writing Antigravity prompts, include scope, files/areas to
-    inspect, non-goals, acceptance criteria, and required verification
-    commands.
+1.  Read this handoff along with `docs/ARUS_DATABASE_SCHEMA.md`, `docs/ARUS_RLS_SECURITY_DESIGN.md`, and `docs/ARUS_SUPABASE_MIGRATION_PLAN.md`.
+2.  Inspect `git status` and the current workspace before making assumptions.
+3.  Proceed sequentially through `ARUS_SUPABASE_MIGRATION_PLAN.md` (next: Supabase Cloud SQL schema, RLS/privileges, `AuthContext` + `ProtectedRoute`, service registry, and `Supabase*Service` migrations).
+4.  Never use Docker or local Supabase database stacks, and never place `service_role` / `sb_secret_` keys in frontend code.
+5.  Do not jump straight to Gmail OAuth until the Supabase Core Ledger V1 and multi-user RLS isolation tests pass.
+6.  If a major architecture decision is needed, explain options and trade-offs in Indonesian before asking the user to choose.
+7.  When writing Antigravity prompts, include scope, files/areas to inspect, non-goals, acceptance criteria, and required verification commands.
 
 ------------------------------------------------------------------------
 
 ## 12. Quick project summary
 
-**Arus is a multi-user personal finance ledger with optional Gmail-based
-transaction automation.** The core app must work without Gmail. The
-research contribution is a modular rule-based pipeline that extracts,
-normalizes, validates, deduplicates, and stores transaction data from
-bank notification emails. The current implementation is still a Phase 1
-React/TypeScript/Vite frontend prototype with mock data. Architecture
-documentation and frontend contracts have been aligned for future
-multi-user Gmail support, but Supabase Auth, PostgreSQL persistence,
-RLS, real OAuth, and Gmail processing have not yet been implemented. The
-current visual design is promising and needs targeted UX polish plus
-mobile and functional QA before moving to backend work.
+**Arus is a multi-user personal finance ledger with optional Gmail-based transaction automation.** The core app must work without Gmail. The research contribution is a modular rule-based pipeline that extracts, normalizes, validates, deduplicates, and stores transaction data from bank notification emails. As of **Step 5.2.1**, the frontend accounting engine (`src/domain/accounting/`), UI for Dasbor/Transaksi/Rekening & Akun/Kategori/Laporan/Pengaturan, and async mock services (`src/services/`) are complete and passing **28/28 Vitest tests** (`tsc`, `eslint`, and `vite build` also pass). The Step 5.1 Supabase PostgreSQL schema and RLS security architecture are finalized in `docs/`, and `@supabase/supabase-js` (`src/lib/supabase.ts`) is installed and configured, while live Supabase Auth, SQL/RLS execution, real PostgreSQL services, and the Gmail extraction pipeline are not yet implemented at runtime.

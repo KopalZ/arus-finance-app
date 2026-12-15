@@ -1,11 +1,19 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Info } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Info,
+} from "lucide-react";
 import { BrandMark } from "../components/ui/BrandMark";
 import { Button } from "../components/ui/Button";
 import { BRAND } from "../config/brand";
-import { useAppState } from "../context/useAppState";
+import { useAuth } from "../context/useAuth";
 
 interface RegisterErrors {
   fullName?: string;
@@ -17,7 +25,7 @@ interface RegisterErrors {
 
 export function RegisterPage() {
   const navigate = useNavigate();
-  const { updateProfile } = useAppState();
+  const { signUp, authMode } = useAuth();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -26,6 +34,9 @@ export function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [confirmationNotice, setConfirmationNotice] = useState<string | null>(null);
   const [errors, setErrors] = useState<RegisterErrors>({});
 
   const validate = (): boolean => {
@@ -37,29 +48,52 @@ export function RegisterPage() {
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       next.email = "Masukkan alamat email yang valid.";
     }
-    if (password.length < 8) {
-      next.password = "Kata sandi minimal 8 karakter.";
+    if (password.length < 6) {
+      next.password = "Kata sandi minimal 6 karakter.";
     }
     if (confirmPassword !== password) {
       next.confirmPassword = "Konfirmasi kata sandi tidak cocok.";
     }
     if (!acceptedTerms) {
-      next.acceptedTerms = "Anda harus menyetujui ketentuan prototipe untuk melanjutkan.";
+      next.acceptedTerms =
+        authMode === "supabase"
+          ? "Anda harus menyetujui ketentuan penggunaan akun untuk melanjutkan."
+          : "Anda harus menyetujui ketentuan prototipe untuk melanjutkan.";
     }
 
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    setSubmitError(null);
+    setConfirmationNotice(null);
+
     if (!validate()) return;
 
-    updateProfile({
-      fullName: fullName.trim(),
-      email: email.trim(),
-    });
-    navigate("/app/dashboard");
+    setIsSubmitting(true);
+    try {
+      const result = await signUp(fullName, email, password);
+      if (result.error) {
+        setSubmitError(result.error);
+        return;
+      }
+
+      if (result.needsEmailConfirmation) {
+        setPassword("");
+        setConfirmPassword("");
+        setConfirmationNotice(
+          result.message ||
+            "Pendaftaran berhasil. Silakan periksa email Anda untuk mengonfirmasi akun sebelum masuk."
+        );
+        return;
+      }
+
+      navigate("/app/dashboard", { replace: true });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -86,12 +120,48 @@ export function RegisterPage() {
             </p>
           </div>
 
-          <div className="mb-5 flex items-start gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
-            <span>
-              Prototipe lokal: pendaftaran divalidasi di sisi klien dan membuka ruang kerja memori sesi tanpa membuat akun database.
-            </span>
-          </div>
+          {authMode === "mock" ? (
+            <div className="mb-5 flex items-start gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
+              <span>
+                Prototipe lokal: pendaftaran divalidasi di sisi klien dan membuka ruang kerja memori sesi tanpa membuat akun database.
+              </span>
+            </div>
+          ) : null}
+
+          {submitError ? (
+            <div
+              role="alert"
+              className="mb-5 flex items-start gap-2.5 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" strokeWidth={1.75} />
+              <span>{submitError}</span>
+            </div>
+          ) : null}
+
+          {confirmationNotice ? (
+            <div
+              role="status"
+              className="mb-5 space-y-3 rounded-md border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2
+                  className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
+                  strokeWidth={1.75}
+                />
+                <span>{confirmationNotice}</span>
+              </div>
+              <div className="pl-6">
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-1 font-medium text-emerald-900 underline hover:text-emerald-700"
+                >
+                  Ke halaman masuk
+                  <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </Link>
+              </div>
+            </div>
+          ) : null}
 
           <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div>
@@ -103,7 +173,10 @@ export function RegisterPage() {
                 type="text"
                 autoComplete="name"
                 value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
+                onChange={(e) => {
+                  setFullName(e.target.value);
+                  setSubmitError(null);
+                }}
                 placeholder="Nama lengkap Anda"
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
               />
@@ -121,7 +194,10 @@ export function RegisterPage() {
                 type="email"
                 autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setSubmitError(null);
+                }}
                 placeholder="nama@contoh.id"
                 className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
               />
@@ -140,8 +216,11 @@ export function RegisterPage() {
                   type={showPassword ? "text" : "password"}
                   autoComplete="new-password"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 8 karakter"
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    setSubmitError(null);
+                  }}
+                  placeholder="Minimal 6 karakter"
                   className="w-full rounded-md border border-slate-300 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
                 <button
@@ -172,7 +251,10 @@ export function RegisterPage() {
                   type={showConfirm ? "text" : "password"}
                   autoComplete="new-password"
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    setSubmitError(null);
+                  }}
                   placeholder="Ulangi kata sandi"
                   className="w-full rounded-md border border-slate-300 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
@@ -207,7 +289,9 @@ export function RegisterPage() {
                   className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                 />
                 <span>
-                  Saya menyetujui ketentuan prototipe ini dan memahami bahwa sesi ini hanya menggunakan data simulasi lokal.
+                  {authMode === "supabase"
+                    ? "Saya menyetujui pembuatan akun Arus dan memahami bahwa data akun dikelola secara privat per pengguna."
+                    : "Saya menyetujui ketentuan prototipe ini dan memahami bahwa sesi ini hanya menggunakan data simulasi lokal."}
                 </span>
               </label>
               {errors.acceptedTerms ? (
@@ -215,8 +299,14 @@ export function RegisterPage() {
               ) : null}
             </div>
 
-            <Button type="submit" variant="primary" className="w-full h-10">
-              <span>Buka ruang kerja</span>
+            <Button type="submit" variant="primary" className="w-full h-10" disabled={isSubmitting}>
+              <span>
+                {isSubmitting
+                  ? "Mendaftarkan akun..."
+                  : authMode === "supabase"
+                    ? "Daftar akun"
+                    : "Buka ruang kerja"}
+              </span>
               <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
             </Button>
           </form>

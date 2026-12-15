@@ -1,6 +1,6 @@
 # Arus — Rencana Migrasi ke Supabase Cloud
 
-**Status:** Rencana Migrasi Terfinalisasi Step 5.1 Final Technical Review (siap direview menuju Step 5.2; belum dieksekusi)
+**Status:** Rencana Migrasi Terfinalisasi Step 5.2.2 (Tahap 4 selesai di Step 5.2.1; siap penulisan & eksekusi SQL Tahap 1–3; belum dijalankan ke DB)
 **Target Infrastruktur:** Supabase Cloud Hosted Project (SQL Editor / Dashboard) + Cloudflare Pages / Vite SPA
 **Batasan Lingkungan:** **Tanpa Docker** dan **tanpa database lokal**. Seluruh konfigurasi database dan pengujian integrasi berjalan pada hosted project Supabase Cloud (memisahkan environment development/testing dan production).
 
@@ -32,7 +32,7 @@
 
 ### Tahap 1 — Setup Supabase Cloud Project
 
-- **Tujuan:** Menyiapkan project Supabase Cloud dev/testing, mengaktifkan provider Auth Email/Password, mencatat `Project URL` & `anon` key, serta mengatur *Email Confirmation* sesuai fase (boleh nonaktif di dev awal; wajib aktif sebelum external testing/production).
+- **Tujuan:** Menyiapkan project Supabase Cloud dev/testing, mengaktifkan provider Auth Email/Password, mencatat `Project URL` & `Publishable Key`, serta mengatur *Email Confirmation* sesuai fase (boleh nonaktif di dev awal; wajib aktif sebelum external testing/production).
 - **File yang Terpengaruh:** Tidak ada perubahan source code aplikasi.
 - **Risiko:** Memakai satu project untuk dev dan production, atau mengekspos `service_role` key ke env klien.
 - **Acceptance Criteria:**
@@ -44,7 +44,7 @@
 
 ### Tahap 2 — Schema, Constraints, Locking Triggers, & Provisioning Trigger (SQL Editor)
 
-- **Tujuan:** Menerapkan 5 tabel inti (`profiles`, `accounts` tanpa `deleted_at`/`deleted_by`, `categories`, `transactions` tanpa `email_connection_id` dengan `chk_tx_deleted_metadata`, `account_adjustments` append-only tanpa `deleted_at`), kebijakan FK (`profiles.id -> auth.users.id` memakai **`ON DELETE CASCADE`**, sedangkan seluruh FK domain yang mereferensikan `profiles`, relasi antar-tabel keuangan, serta FK audit `deleted_by`/`created_by` memakai **`ON DELETE RESTRICT`**) + composite FKs (`MATCH SIMPLE`), trigger `transactions BEFORE INSERT / UPDATE` ber-branch `TG_OP` (`INSERT` hanya membaca `NEW`, `UPDATE` mengumpulkan `OLD` dan `NEW`, membuang `NULL`/duplikat, mengunci berurutan `id ASC FOR UPDATE`), trigger penguncian `opening_balance` (mengizinkan inisialisasi pertama `NULL -> diketahui`, lalu mengunci perubahan berikutnya bila ada transaksi aktif/soft-deleted atau adjustment) dan `account_type`, trigger `updated_at := now()` & audit metadata transaksi, serta trigger `AFTER INSERT ON auth.users` (`SECURITY DEFINER`, `SET search_path = ''`, schema-qualified names) yang menyisipkan `profiles` + 6 kategori bawaan sesuai definisi seed `INITIAL_MOCK_CATEGORIES` di `src/data/mockData.ts` (`docs/ARUS_DATABASE_SCHEMA.md`).
+- **Tujuan:** Menerapkan 5 tabel inti (`profiles`, `accounts` tanpa `deleted_at`/`deleted_by`, `categories`, `transactions` tanpa `email_connection_id` dengan `chk_tx_deleted_metadata`, `account_adjustments` append-only tanpa `deleted_at` maupun `updated_at` dengan `chk_adj_amount_nonzero` `amount_delta <> 0`) memakai `TEXT + CHECK` constraints, kebijakan FK (`profiles.id -> auth.users.id` memakai **`ON DELETE CASCADE`**, sedangkan seluruh FK domain yang mereferensikan `profiles`, relasi antar-tabel keuangan, serta FK audit `deleted_by`/`created_by` memakai **`ON DELETE RESTRICT`**) + composite FKs (`MATCH SIMPLE`), trigger `transactions BEFORE INSERT / UPDATE` ber-branch `TG_OP` (`INSERT` hanya membaca `NEW`, `UPDATE` mengumpulkan `OLD` dan `NEW`, membuang `NULL`/duplikat, mengunci berurutan `id ASC FOR UPDATE`, mengecek preservasi historis per kolom lewat `IS DISTINCT FROM` / `IS NOT DISTINCT FROM`, dan memvalidasi akun/kategori `is_active = true` saat `restore`), trigger penguncian `opening_balance` (mengizinkan inisialisasi pertama `NULL -> diketahui`, lalu mengunci perubahan berikutnya bila ada transaksi aktif/soft-deleted atau adjustment) dan `account_type`, trigger `updated_at := now()` & audit metadata transaksi, trigger `account_adjustments BEFORE INSERT` (menegakkan seluruh aturan `CORRECTION` direct `INSERT` & anti-bypass `VALUATION` dengan batas `>` / `<=` identik dengan `calculations.ts`), serta trigger `AFTER INSERT ON auth.users` (`SECURITY DEFINER`, `SET search_path = ''`, schema-qualified names) yang menyisipkan `profiles` + 6 kategori bawaan sesuai definisi seed `INITIAL_MOCK_CATEGORIES` di `src/data/mockData.ts` (`docs/ARUS_DATABASE_SCHEMA.md`).
 - **File yang Terpengaruh:** Dijalankan langsung melalui Supabase Cloud SQL Editor.
 - **Risiko:**
   - Konflik `ON DELETE RESTRICT` saat membersihkan user uji jika tidak memakai prosedur penghapusan terurut (`account_adjustments -> transactions -> categories -> accounts -> profiles -> auth.users`).
@@ -74,18 +74,18 @@
 
 ---
 
-### Tahap 4 — Supabase Client & Environment Configuration
+### Tahap 4 — Supabase Client & Environment Configuration *(Selesai di Step 5.2.1)*
 
-- **Tujuan:** Memasang `@supabase/supabase-js`, membuat singleton client `src/lib/supabaseClient.ts`, dan mendefinisikan `.env.example` + `.env.local` (diabaikan `.gitignore`).
+- **Tujuan:** Memasang `@supabase/supabase-js`, membuat singleton client terpusat di `src/lib/supabase.ts` (`getSupabaseClient()`, `validateSupabaseEnv()`, `isSupabaseConfigured()`), dan mendefinisikan environment variables `.env.local` (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, diabaikan `.gitignore`).
 - **File yang Terpengaruh:**
-  - `package.json`, `package-lock.json` (`@supabase/supabase-js`)
-  - `.env.example`, `.env.local`
-  - Baru: `src/lib/supabaseClient.ts`, `src/config/env.ts`
-- **Risiko:** Env hilang saat build, atau penempatan kunci rahasia dengan prefix `VITE_*`.
+  - `package.json`, `package-lock.json` (`@supabase/supabase-js` `^2.120.0`)
+  - `.env.local` (diabaikan git), opsional `.env.example`
+  - Baru: `src/lib/supabase.ts`, `src/vite-env.d.ts`
+- **Risiko:** Env hilang saat runtime, atau penempatan kunci rahasia (`sb_secret_` / `service_role`) pada prefix `VITE_*`.
 - **Acceptance Criteria:**
-  - `npx tsc -b --noEmit` dan `npm run build` lulus.
-  - Mode `VITE_DATA_PROVIDER=mock` tetap bekerja tanpa membutuhkan kredensial Supabase aktif.
-- **Cara Rollback:** Set `VITE_DATA_PROVIDER=mock` atau revert commit Tahap 4.
+  - `npx tsc -b --noEmit`, `npm run lint`, `npm run build`, dan `npm test` lulus.
+  - `validateSupabaseEnv()` memblokir prefiks `sb_secret_` dan memberi pesan jelas jika `VITE_SUPABASE_URL` atau `VITE_SUPABASE_PUBLISHABLE_KEY` belum terisi.
+- **Cara Rollback:** Hapus pemakaian client atau gunakan mode mock sampai integrasi service dimulai.
 
 ---
 
@@ -161,22 +161,24 @@
 - **Acceptance Criteria:**
   - `INCOME`, `EXPENSE`, `TRANSFER` (`create()` hanya mengirim 10 kolom non-sistem yang diizinkan), soft-delete (mengisi `deleted_at` dan `deleted_by = auth.uid()`), dan restore (membersihkan `deleted_by` & `deletion_reason`) bekerja persisten di PostgreSQL.
   - Transaksi baru ke rekening/kategori nonaktif ditolak oleh klien dan trigger DB; edit metadata transaksi historis tetap aman mempertahankan `accountId`/`categoryId` lama.
-  - Restore transaksi soft-deleted ditolak di service dan DB trigger apabila `transaction_date < opening_balance_date` pada rekening sumber atau tujuan yang sudah memiliki baseline saldo diketahui.
+  - Restore transaksi soft-deleted ditolak di service dan DB trigger apabila akun/kategori terkait berstatus nonaktif (`is_active = false`, harus diaktifkan kembali dulu) atau apabila `transaction_date < opening_balance_date` pada rekening sumber atau tujuan yang sudah memiliki baseline saldo diketahui.
+  - Edit metadata transaksi historis memeriksa preservasi relasi per kolom (`IS NOT DISTINCT FROM` membolehkan mempertahankan nilai lama, sedangkan penggantian ke akun/kategori baru yang nonaktif ditolak).
 - **Cara Rollback:** Kembalikan provider `transactionService` ke `MockTransactionService`.
 
 ---
 
 ### Tahap 10 — Migrasi `AdjustmentService` + PostgreSQL RPC (`record_investment_valuation`)
 
-- **Tujuan:** Menerapkan RPC PostgreSQL `record_investment_valuation` (`SECURITY INVOKER` + `SELECT ... FOR UPDATE` pada `accounts`, dibentengi oleh `BEFORE INSERT` trigger anti-bypass di `account_adjustments`), mengimplementasikan `SupabaseAccountAdjustmentService`, serta memensiunkan `softDelete()` dan field `deletedAt` pada `AccountAdjustment` sesuai kebijakan append-only **OD-5.1-04** (termasuk dukungan `CORRECTION` dengan `note` wajib sesuai **OD-5.1-03**).
+- **Tujuan:** Menerapkan RPC PostgreSQL `record_investment_valuation` (`SECURITY INVOKER`, `RETURNS public.account_adjustments`, `SELECT ... FOR UPDATE` pada `accounts`, batas tanggal `>` dan `<=` konsisten dengan `calculations.ts`), mengimplementasikan `SupabaseAccountAdjustmentService` (di mana `VALUATION` memanggil RPC dan `CORRECTION` memakai direct `INSERT` ke `account_adjustments` dengan seluruh validasi ditegakkan oleh `BEFORE INSERT` trigger, `amount_delta <> 0`, `note` wajib sesuai **OD-5.1-03**, dan RLS — tanpa RPC khusus untuk `CORRECTION` di V1), serta memensiunkan `softDelete()` dan field `deletedAt` pada `AccountAdjustment` sesuai kebijakan append-only **OD-5.1-04**.
 - **File yang Terpengaruh:**
-  - Supabase Cloud SQL Editor: fungsi RPC `record_investment_valuation` (dan opsional `record_account_correction`) + `GRANT EXECUTE` kepada `authenticated`
+  - Supabase Cloud SQL Editor: fungsi RPC `record_investment_valuation` (`RETURNS public.account_adjustments`) + `GRANT EXECUTE` kepada `authenticated`
   - Baru: `src/services/supabase/supabaseAdjustmentService.ts`
   - Diperbarui: `src/services/supabase/mappers.ts`, `src/types/account.ts`, `src/services/adjustmentService.ts`, `src/services/index.ts`, `src/services/__tests__/services.test.ts`
 - **Risiko:** Perbedaan hasil preview lokal vs RPC server saat ada transaksi bersamaan, atau penyesuaian unit test karena `softDelete()` adjustment dipensiunkan.
 - **Acceptance Criteria:**
-  - Valuasi menghitung `previous_value` historis dan `amount_delta` atomik di server (`INSERT` hanya menggunakan 7 kolom non-sistem `account_id, adjustment_type, amount_delta, effective_date, previous_value, new_value, note`).
-  - Backdated valuation (`hasSubsequentEntries = true`) ditolak keras baik lewat RPC maupun direct PostgREST `INSERT` (**OD-5.1-05**).
+  - Valuasi menghitung `previous_value` historis (`<= effective_date`) dan `amount_delta` (`<> 0`) atomik di server serta mengembalikan row `public.account_adjustments` (`INSERT` hanya menggunakan 7 kolom non-sistem `account_id, adjustment_type, amount_delta, effective_date, previous_value, new_value, note`).
+  - `CORRECTION` berhasil dicatat via direct `INSERT` dengan validasi `BEFORE INSERT` trigger (`note` wajib, `amount_delta <> 0`, baseline diketahui).
+  - Backdated valuation (`hasSubsequentEntries = true` untuk `> effective_date`) ditolak keras baik lewat RPC maupun direct PostgREST `INSERT` (**OD-5.1-05**).
   - Adjustment bersifat append-only (koreksi memakai entri baru, tanpa hapus histori).
 - **Cara Rollback:** Kembalikan provider `adjustmentService` ke `MockAccountAdjustmentService`.
 
@@ -197,7 +199,7 @@
 ### Tahap 12 — Deployment Frontend (Cloudflare Pages) & Production Environment
 
 - **Tujuan:** Memisahkan Supabase Cloud **Production Project** yang baru (dengan skema, trigger, RLS, RPC terverifikasi dan Email Confirmation **aktif**), lalu men-deploy build SPA ke Cloudflare Pages.
-- **File yang Terpengaruh:** Pengaturan build & env di Cloudflare Pages (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_DATA_PROVIDER=supabase`) serta Auth Site URL / Redirect URLs di Supabase Cloud Production.
+- **File yang Terpengaruh:** Pengaturan build & env di Cloudflare Pages (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_DATA_PROVIDER=supabase`) serta Auth Site URL / Redirect URLs di Supabase Cloud Production.
 - **Risiko:** Salah menghubungkan domain produksi ke project dev, atau route `/app/*` 404 tanpa fallback SPA Cloudflare Pages.
 - **Acceptance Criteria:**
   - Aplikasi produksi berjalan di HTTPS, seluruh data persisten per akun terisolasi aman, dan bundle produksi bersih dari `service_role` key.

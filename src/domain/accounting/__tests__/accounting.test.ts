@@ -48,8 +48,6 @@ function makeAccount(overrides: Partial<Account> = {}): Account {
     notes: null,
     createdAt: "2026-12-01T00:00:00Z",
     updatedAt: "2026-12-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
     ...overrides,
   };
 }
@@ -610,7 +608,7 @@ describe("Migrated Step 2 Mock Data Integrity & Mathematical Consistency", () =>
     expect(new Set(txIds).size).toBe(txIds.length);
     expect(new Set(adjIds).size).toBe(adjIds.length);
 
-    expect(INITIAL_MOCK_ACCOUNTS.every((a) => a.isActive && a.deletedAt === null)).toBe(true);
+    expect(INITIAL_MOCK_ACCOUNTS.every((a) => a.isActive)).toBe(true);
     expect(INITIAL_MOCK_CATEGORIES.every((c) => c.isActive)).toBe(true);
   });
 

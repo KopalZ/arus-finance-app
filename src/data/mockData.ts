@@ -55,8 +55,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "Rekening penerimaan gaji dan pengeluaran harian",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
   {
     id: MOCK_ACCOUNT_IDS.mandiri,
@@ -71,8 +69,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "Rekening penerimaan proyek lepas dan transaksi debit",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
   {
     id: MOCK_ACCOUNT_IDS.jago,
@@ -87,8 +83,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "Kantong dana darurat",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
   {
     id: MOCK_ACCOUNT_IDS.gopay,
@@ -103,8 +97,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "Transportasi harian dan KRL",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
   {
     id: MOCK_ACCOUNT_IDS.ovo,
@@ -119,8 +111,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "BBM, tol, dan parkir",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
   {
     id: MOCK_ACCOUNT_IDS.bibit,
@@ -135,8 +125,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "Portofolio reksa dana pasar uang",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
   {
     id: MOCK_ACCOUNT_IDS.cash,
@@ -151,8 +139,6 @@ export const INITIAL_MOCK_ACCOUNTS: Account[] = [
     notes: "Saldo awal belum dihitung dan diatur",
     createdAt: "2026-07-01T00:00:00Z",
     updatedAt: "2026-07-01T00:00:00Z",
-    deletedAt: null,
-    deletedBy: null,
   },
 ];
 

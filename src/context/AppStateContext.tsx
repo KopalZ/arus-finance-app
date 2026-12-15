@@ -1,25 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import {
-  DEFAULT_EMAIL_CONNECTIONS,
-  DEFAULT_USER_PROFILE,
-  INITIAL_MOCK_ACCOUNTS,
-  INITIAL_MOCK_ADJUSTMENTS,
-  INITIAL_MOCK_CATEGORIES,
-  INITIAL_MOCK_TRANSACTIONS,
-} from "../data/mockData";
+import { DEFAULT_EMAIL_CONNECTIONS } from "../data/mockData";
 import type { ValuationCalculationResult } from "../domain/accounting";
-import { accountService } from "../services/accountService";
-import { adjustmentService } from "../services/adjustmentService";
+import { getServices } from "../services";
 import type { ValuationRecordResult } from "../services/adjustmentService";
-import { categoryService } from "../services/categoryService";
-import { transactionService } from "../services/transactionService";
-import type {
-  Account,
-  AccountAdjustment,
-  AccountInput,
-  ValuationUpdateInput,
-} from "../types/account";
+import type { Account, AccountInput, ValuationUpdateInput } from "../types/account";
 import type { EmailConnectionSummary } from "../types/integration";
 import type {
   Category,
@@ -28,194 +13,381 @@ import type {
   LedgerTransactionInput,
   UserProfile,
 } from "../types/transaction";
+import {
+  EMPTY_LEDGER_SLICE,
+  buildActiveOwnerKey,
+  buildUserProfileFromAuth,
+  selectAlignedLedgerSlice,
+} from "./sessionHelpers";
+import type { LedgerSessionSlice } from "./sessionHelpers";
 import { AppStateContext } from "./useAppState";
 import type { AppStateContextValue } from "./useAppState";
+import { useAuth } from "./useAuth";
 
 /**
- * Holds session state backed by async mock services.
- * Financial data is intentionally NOT persisted to localStorage.
+ * Holds session ledger state resolved through the service registry (src/services/index.ts).
+ * Financial data is NEVER persisted to localStorage and is strictly isolated by
+ * authenticated user identity: any sign-out or user change immediately clears memory state.
  */
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const [accounts, setAccounts] = useState<Account[]>(() =>
-    INITIAL_MOCK_ACCOUNTS.map((a) => ({ ...a }))
-  );
-  const [categories, setCategories] = useState<Category[]>(() =>
-    INITIAL_MOCK_CATEGORIES.map((c) => ({ ...c }))
-  );
-  const [transactions, setTransactions] = useState<LedgerTransaction[]>(() =>
-    INITIAL_MOCK_TRANSACTIONS.map((t) => ({ ...t }))
-  );
-  const [adjustments, setAdjustments] = useState<AccountAdjustment[]>(() =>
-    INITIAL_MOCK_ADJUSTMENTS.map((a) => ({ ...a }))
-  );
-  const [emailConnections] = useState<EmailConnectionSummary[]>(DEFAULT_EMAIL_CONNECTIONS);
-  const [profile, setProfile] = useState<UserProfile>(DEFAULT_USER_PROFILE);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const { user, profileName, authMode, isLoading: authLoading } = useAuth();
+  const services = useMemo(() => getServices(authMode), [authMode]);
+
+  const [sessionSlice, setSessionSlice] = useState<LedgerSessionSlice>(EMPTY_LEDGER_SLICE);
+  const previousOwnerKeyRef = useRef<string | null>(null);
+  const latestOwnerKeyRef = useRef<string | null>(null);
+
+  const activeOwnerKey = buildActiveOwnerKey({
+    authMode,
+    authLoading,
+    userId: user?.id,
+  });
+
+  useEffect(() => {
+    latestOwnerKeyRef.current = activeOwnerKey;
+  }, [activeOwnerKey]);
 
   useEffect(() => {
     let active = true;
-    async function hydrateFromServices() {
+    const prevOwnerKey = previousOwnerKeyRef.current;
+
+    if (!activeOwnerKey) {
+      previousOwnerKeyRef.current = null;
+      void Promise.all([
+        services.accountService.reset(),
+        services.categoryService.reset(),
+        services.transactionService.reset(),
+        services.adjustmentService.reset(),
+      ])
+        .then(() => {
+          if (!active) return;
+          setSessionSlice(EMPTY_LEDGER_SLICE);
+        })
+        .catch(() => {
+          if (!active) return;
+          setSessionSlice(EMPTY_LEDGER_SLICE);
+        });
+
+      return () => {
+        active = false;
+      };
+    }
+
+    const shouldResetBeforeHydrate =
+      prevOwnerKey !== null && prevOwnerKey !== activeOwnerKey;
+    previousOwnerKeyRef.current = activeOwnerKey;
+
+    async function hydrateForActiveUser(ownerKey: string, resetFirst: boolean) {
       try {
-        const [accList, catList, txList, adjList] = await Promise.all([
-          accountService.list({ includeInactive: true }),
-          categoryService.list({ includeInactive: true }),
-          transactionService.list({ includeDeleted: true }),
-          adjustmentService.list({ includeDeleted: false }),
-        ]);
-        if (!active) return;
-        setAccounts(accList);
-        setCategories(catList);
-        setTransactions(txList);
-        setAdjustments(adjList);
-      } finally {
-        if (active) {
-          setIsLoading(false);
+        if (resetFirst) {
+          await Promise.all([
+            services.accountService.reset(),
+            services.categoryService.reset(),
+            services.transactionService.reset(),
+            services.adjustmentService.reset(),
+          ]);
         }
+
+        const [accList, catList, txList, adjList] = await Promise.all([
+          services.accountService.list({ includeInactive: true }),
+          services.categoryService.list({ includeInactive: true }),
+          services.transactionService.list({ includeDeleted: true }),
+          services.adjustmentService.list({ includeDeleted: false }),
+        ]);
+
+        if (!active) return;
+        setSessionSlice({
+          ownerKey,
+          accounts: accList,
+          categories: catList,
+          transactions: txList,
+          adjustments: adjList,
+          isLoading: false,
+          loadError: null,
+        });
+      } catch (err) {
+        if (!active) return;
+        setSessionSlice({
+          ownerKey,
+          accounts: [],
+          categories: [],
+          transactions: [],
+          adjustments: [],
+          isLoading: false,
+          loadError:
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat data ruang kerja. Silakan coba lagi.",
+        });
       }
     }
-    void hydrateFromServices();
+
+    void hydrateForActiveUser(activeOwnerKey, shouldResetBeforeHydrate);
     return () => {
       active = false;
     };
-  }, []);
+  }, [activeOwnerKey, services]);
+
+  const retryLoad = useCallback(async (): Promise<void> => {
+    if (!activeOwnerKey) return;
+
+    const ownerKeyAtCall = activeOwnerKey;
+    setSessionSlice((prev) => ({
+      ...prev,
+      ownerKey: ownerKeyAtCall,
+      isLoading: true,
+      loadError: null,
+    }));
+
+    try {
+      const [accList, catList, txList, adjList] = await Promise.all([
+        services.accountService.list({ includeInactive: true }),
+        services.categoryService.list({ includeInactive: true }),
+        services.transactionService.list({ includeDeleted: true }),
+        services.adjustmentService.list({ includeDeleted: false }),
+      ]);
+
+      if (latestOwnerKeyRef.current !== ownerKeyAtCall) return;
+      setSessionSlice({
+        ownerKey: ownerKeyAtCall,
+        accounts: accList,
+        categories: catList,
+        transactions: txList,
+        adjustments: adjList,
+        isLoading: false,
+        loadError: null,
+      });
+    } catch (err) {
+      if (latestOwnerKeyRef.current !== ownerKeyAtCall) return;
+      setSessionSlice({
+        ownerKey: ownerKeyAtCall,
+        accounts: [],
+        categories: [],
+        transactions: [],
+        adjustments: [],
+        isLoading: false,
+        loadError:
+          err instanceof Error
+            ? err.message
+            : "Gagal memuat data ruang kerja. Silakan coba lagi.",
+      });
+    }
+  }, [activeOwnerKey, services]);
+
+  const alignedSlice = useMemo(
+    () => selectAlignedLedgerSlice(sessionSlice, activeOwnerKey, authLoading),
+    [sessionSlice, activeOwnerKey, authLoading]
+  );
+
+  const { accounts, categories, transactions, adjustments, isLoading, loadError } = alignedSlice;
+
+  const emailConnections = useMemo<EmailConnectionSummary[]>(
+    () => (authMode === "supabase" ? [] : DEFAULT_EMAIL_CONNECTIONS),
+    [authMode]
+  );
+
+  const profile = useMemo<UserProfile>(
+    () => buildUserProfileFromAuth({ user, profileName }),
+    [user, profileName]
+  );
+
+  const validationOwnerId = accounts[0]?.userId ?? profile.id;
+
+  const patchActiveSlice = useCallback(
+    (expectedOwnerKey: string | null, patch: Partial<LedgerSessionSlice>) => {
+      if (!expectedOwnerKey) return;
+      setSessionSlice((prev) =>
+        prev.ownerKey === expectedOwnerKey ? { ...prev, ...patch } : prev
+      );
+    },
+    []
+  );
 
   const addTransaction = useCallback(
     async (input: LedgerTransactionInput): Promise<LedgerTransaction> => {
-      const created = await transactionService.create(input, {
-        userId: profile.id,
+      const ownerKeyAtCall = activeOwnerKey;
+      const created = await services.transactionService.create(input, {
+        userId: validationOwnerId,
         accounts,
         categories,
       });
-      setTransactions(await transactionService.list({ includeDeleted: true }));
+      patchActiveSlice(ownerKeyAtCall, {
+        transactions: await services.transactionService.list({ includeDeleted: true }),
+      });
       return created;
     },
-    [profile.id, accounts, categories]
+    [activeOwnerKey, services, validationOwnerId, accounts, categories, patchActiveSlice]
   );
 
   const updateTransaction = useCallback(
     async (id: string, input: LedgerTransactionInput): Promise<LedgerTransaction> => {
-      const updated = await transactionService.update(id, input, {
-        userId: profile.id,
+      const ownerKeyAtCall = activeOwnerKey;
+      const updated = await services.transactionService.update(id, input, {
+        userId: validationOwnerId,
         accounts,
         categories,
       });
-      setTransactions(await transactionService.list({ includeDeleted: true }));
+      patchActiveSlice(ownerKeyAtCall, {
+        transactions: await services.transactionService.list({ includeDeleted: true }),
+      });
       return updated;
     },
-    [profile.id, accounts, categories]
+    [activeOwnerKey, services, validationOwnerId, accounts, categories, patchActiveSlice]
   );
 
   const softDeleteTransaction = useCallback(
     async (id: string, reason?: string): Promise<LedgerTransaction> => {
-      const deleted = await transactionService.softDelete(id, reason);
-      setTransactions(await transactionService.list({ includeDeleted: true }));
+      const ownerKeyAtCall = activeOwnerKey;
+      const deleted = await services.transactionService.softDelete(id, reason);
+      patchActiveSlice(ownerKeyAtCall, {
+        transactions: await services.transactionService.list({ includeDeleted: true }),
+      });
       return deleted;
     },
-    []
+    [activeOwnerKey, services, patchActiveSlice]
   );
 
   const restoreTransaction = useCallback(
     async (id: string): Promise<LedgerTransaction> => {
-      const restored = await transactionService.restore(id, {
-        userId: profile.id,
+      const ownerKeyAtCall = activeOwnerKey;
+      const restored = await services.transactionService.restore(id, {
+        userId: validationOwnerId,
         accounts,
         categories,
       });
-      setTransactions(await transactionService.list({ includeDeleted: true }));
+      patchActiveSlice(ownerKeyAtCall, {
+        transactions: await services.transactionService.list({ includeDeleted: true }),
+      });
       return restored;
     },
-    [profile.id, accounts, categories]
+    [activeOwnerKey, services, validationOwnerId, accounts, categories, patchActiveSlice]
   );
 
-  const addAccount = useCallback(async (input: AccountInput): Promise<Account> => {
-    const created = await accountService.create(input);
-    setAccounts(await accountService.list({ includeInactive: true }));
-    return created;
-  }, []);
+  const addAccount = useCallback(
+    async (input: AccountInput): Promise<Account> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const created = await services.accountService.create(input);
+      patchActiveSlice(ownerKeyAtCall, {
+        accounts: await services.accountService.list({ includeInactive: true }),
+      });
+      return created;
+    },
+    [activeOwnerKey, services, patchActiveSlice]
+  );
 
   const updateAccount = useCallback(
     async (id: string, input: AccountInput): Promise<Account> => {
-      const updated = await accountService.update(id, input, {
+      const ownerKeyAtCall = activeOwnerKey;
+      const updated = await services.accountService.update(id, input, {
         transactions,
         adjustments,
       });
-      setAccounts(await accountService.list({ includeInactive: true }));
+      patchActiveSlice(ownerKeyAtCall, {
+        accounts: await services.accountService.list({ includeInactive: true }),
+      });
       return updated;
     },
-    [transactions, adjustments]
+    [activeOwnerKey, services, transactions, adjustments, patchActiveSlice]
   );
 
-  const deactivateAccount = useCallback(async (id: string): Promise<Account> => {
-    const updated = await accountService.deactivate(id);
-    setAccounts(await accountService.list({ includeInactive: true }));
-    return updated;
-  }, []);
+  const deactivateAccount = useCallback(
+    async (id: string): Promise<Account> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const updated = await services.accountService.deactivate(id);
+      patchActiveSlice(ownerKeyAtCall, {
+        accounts: await services.accountService.list({ includeInactive: true }),
+      });
+      return updated;
+    },
+    [activeOwnerKey, services, patchActiveSlice]
+  );
 
-  const reactivateAccount = useCallback(async (id: string): Promise<Account> => {
-    const updated = await accountService.reactivate(id);
-    setAccounts(await accountService.list({ includeInactive: true }));
-    return updated;
-  }, []);
+  const reactivateAccount = useCallback(
+    async (id: string): Promise<Account> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const updated = await services.accountService.reactivate(id);
+      patchActiveSlice(ownerKeyAtCall, {
+        accounts: await services.accountService.list({ includeInactive: true }),
+      });
+      return updated;
+    },
+    [activeOwnerKey, services, patchActiveSlice]
+  );
 
   const previewValuation = useCallback(
     async (input: ValuationUpdateInput): Promise<ValuationCalculationResult> => {
       const targetAccount = accounts.find((acc) => acc.id === input.accountId);
-      return adjustmentService.previewValuation(input, {
+      return services.adjustmentService.previewValuation(input, {
         account: targetAccount,
         transactions,
       });
     },
-    [accounts, transactions]
+    [services, accounts, transactions]
   );
 
   const recordValuation = useCallback(
     async (input: ValuationUpdateInput): Promise<ValuationRecordResult> => {
+      const ownerKeyAtCall = activeOwnerKey;
       const targetAccount = accounts.find((acc) => acc.id === input.accountId);
-      const result = await adjustmentService.recordValuation(input, {
+      const result = await services.adjustmentService.recordValuation(input, {
         account: targetAccount,
         transactions,
       });
-      setAdjustments(await adjustmentService.list({ includeDeleted: false }));
+      patchActiveSlice(ownerKeyAtCall, {
+        adjustments: await services.adjustmentService.list({ includeDeleted: false }),
+      });
       return result;
     },
-    [accounts, transactions]
+    [activeOwnerKey, services, accounts, transactions, patchActiveSlice]
   );
 
   const addCategory = useCallback(
     async (name: string, categoryType: CategoryType): Promise<Category> => {
-      const created = await categoryService.create(name, categoryType);
-      setCategories(await categoryService.list({ includeInactive: true }));
+      const ownerKeyAtCall = activeOwnerKey;
+      const created = await services.categoryService.create(name, categoryType);
+      patchActiveSlice(ownerKeyAtCall, {
+        categories: await services.categoryService.list({ includeInactive: true }),
+      });
       return created;
     },
-    []
+    [activeOwnerKey, services, patchActiveSlice]
   );
 
-  const updateCategory = useCallback(async (id: string, name: string): Promise<Category> => {
-    const updated = await categoryService.update(id, name);
-    setCategories(await categoryService.list({ includeInactive: true }));
-    return updated;
-  }, []);
+  const updateCategory = useCallback(
+    async (id: string, name: string): Promise<Category> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const updated = await services.categoryService.update(id, name);
+      patchActiveSlice(ownerKeyAtCall, {
+        categories: await services.categoryService.list({ includeInactive: true }),
+      });
+      return updated;
+    },
+    [activeOwnerKey, services, patchActiveSlice]
+  );
 
-  const deactivateCategory = useCallback(async (id: string): Promise<Category> => {
-    const deactivated = await categoryService.deactivate(id);
-    setCategories(await categoryService.list({ includeInactive: true }));
-    return deactivated;
-  }, []);
+  const deactivateCategory = useCallback(
+    async (id: string): Promise<Category> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const deactivated = await services.categoryService.deactivate(id);
+      patchActiveSlice(ownerKeyAtCall, {
+        categories: await services.categoryService.list({ includeInactive: true }),
+      });
+      return deactivated;
+    },
+    [activeOwnerKey, services, patchActiveSlice]
+  );
 
-  const reactivateCategory = useCallback(async (id: string): Promise<Category> => {
-    const reactivated = await categoryService.reactivate(id);
-    setCategories(await categoryService.list({ includeInactive: true }));
-    return reactivated;
-  }, []);
-
-  const updateProfile = useCallback((next: Pick<UserProfile, "fullName" | "email">): void => {
-    setProfile((prev) => ({
-      ...prev,
-      fullName: next.fullName.trim(),
-      email: next.email.trim(),
-      updatedAt: new Date().toISOString(),
-    }));
-  }, []);
+  const reactivateCategory = useCallback(
+    async (id: string): Promise<Category> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const reactivated = await services.categoryService.reactivate(id);
+      patchActiveSlice(ownerKeyAtCall, {
+        categories: await services.categoryService.list({ includeInactive: true }),
+      });
+      return reactivated;
+    },
+    [activeOwnerKey, services, patchActiveSlice]
+  );
 
   const value = useMemo<AppStateContextValue>(
     () => ({
@@ -226,6 +398,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       emailConnections,
       profile,
       isLoading,
+      loadError,
+      retryLoad,
       addTransaction,
       updateTransaction,
       softDeleteTransaction,
@@ -240,7 +414,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       updateCategory,
       deactivateCategory,
       reactivateCategory,
-      updateProfile,
     }),
     [
       accounts,
@@ -250,6 +423,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       emailConnections,
       profile,
       isLoading,
+      loadError,
+      retryLoad,
       addTransaction,
       updateTransaction,
       softDeleteTransaction,
@@ -264,7 +439,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       updateCategory,
       deactivateCategory,
       reactivateCategory,
-      updateProfile,
     ]
   );
 

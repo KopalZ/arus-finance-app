@@ -41,7 +41,13 @@ export interface IAccountAdjustmentService {
  * Uses pure accounting validation and delta calculation without duplicating formulas.
  */
 export class MockAccountAdjustmentService implements IAccountAdjustmentService {
-  private items: AccountAdjustment[] = INITIAL_MOCK_ADJUSTMENTS.map((item) => ({ ...item }));
+  private readonly seedItems: readonly AccountAdjustment[];
+  private items: AccountAdjustment[];
+
+  constructor(initialItems: readonly AccountAdjustment[] = INITIAL_MOCK_ADJUSTMENTS) {
+    this.seedItems = initialItems.map((item) => ({ ...item }));
+    this.items = this.seedItems.map((item) => ({ ...item }));
+  }
 
   async list(options?: {
     accountId?: string;
@@ -139,7 +145,7 @@ export class MockAccountAdjustmentService implements IAccountAdjustmentService {
   }
 
   async reset(): Promise<AccountAdjustment[]> {
-    this.items = INITIAL_MOCK_ADJUSTMENTS.map((item) => ({ ...item }));
+    this.items = this.seedItems.map((item) => ({ ...item }));
     return this.list();
   }
 }

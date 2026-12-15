@@ -1,6 +1,6 @@
 # Arus — Database Schema & Accounting Integrity Design
 
-**Status:** Desain Terfinalisasi Step 5.1 Final Technical Review (siap direview menuju Step 5.2; belum menjadi SQL migration)
+**Status:** Desain Terfinalisasi Step 5.2.2 (siap penulisan skrip SQL Stage 1–3; belum menjadi SQL migration)
 **Target:** Supabase Cloud PostgreSQL (tanpa Docker / database lokal)
 **Referensi Kode Aktual:** Checkpoint `main` (`6db359d`), `src/types/*`, `src/domain/accounting/*`, `src/services/*`
 
@@ -13,6 +13,7 @@
 - **Tanggal & Waktu:** Tanggal efektif transaksi/penyesuaian dan tanggal saldo awal memakai `DATE` (`YYYY-MM-DD`, bebas pergeseran timezone UTC). Audit timestamp memakai `TIMESTAMPTZ`.
 - **Mata Uang V1:** Seluruh akun dan profil dikunci pada `'IDR'` (`CHAR(3)`). Multi-currency ditunda ke fase berikutnya.
 - **Tipe Rekening V1:** Hanya aset (`CASH`, `BANK`, `E_WALLET`, `INVESTMENT`, `OTHER`). Kartu kredit, pinjaman, dan liabilitas berada di luar scope V1.
+- **Tipe Kolom Kategorikal (V1):** Seluruh kolom bertipe enum domain (`account_type`, `category_type`, `transaction_type`, `source_type`, `adjustment_type`) menggunakan **`TEXT` + `CHECK` constraint** (bukan PostgreSQL `CREATE TYPE ... AS ENUM`) untuk fleksibilitas evolusi skema tanpa lock migrasi ENUM.
 - **Ruang Lingkup Tabel V1:** Hanya **lima tabel inti**: `profiles`, `accounts`, `categories`, `transactions`, dan `account_adjustments`.
 - **Batas Integrasi Gmail V1:** Tidak ada tabel Gmail (`email_connections`, `transaction_sources`, `processing_logs`), tidak ada kolom `email_connection_id` pada `transactions`, dan tidak ada penyimpanan OAuth token pada scope V1 ini. Relasi Gmail akan ditambahkan pada fase integrasi berikutnya.
 
@@ -187,7 +188,7 @@ Menyimpan penyesuaian valuasi investasi (`VALUATION`) dan koreksi saldo (`CORREC
 | `user_id` | `UUID` | `NOT NULL` | `auth.uid()` | **FK** -> `public.profiles(id) ON DELETE RESTRICT` |
 | `account_id` | `UUID` | `NOT NULL` | — | **FK** komposit `(user_id, account_id)` -> `public.accounts(user_id, id) ON DELETE RESTRICT` |
 | `adjustment_type` | `TEXT` | `NOT NULL` | — | `'VALUATION'` atau `'CORRECTION'` |
-| `amount_delta` | `NUMERIC(20,2)` | `NOT NULL` | — | Nilai bertanda (`signed`): positif menambah saldo, negatif mengurangi saldo |
+| `amount_delta` | `NUMERIC(20,2)` | `NOT NULL` | — | Nilai bertanda (`signed`, wajib `<> 0`): positif menambah saldo, negatif mengurangi saldo |
 | `effective_date` | `DATE` | `NOT NULL` | — | Tanggal efektif penyesuaian (`YYYY-MM-DD`) |
 | `previous_value` | `NUMERIC(20,2)` | `NULL` | `NULL` | Wajib pada `VALUATION`; opsional/audit pada `CORRECTION` |
 | `new_value` | `NUMERIC(20,2)` | `NULL` | `NULL` | Wajib `>= 0` pada `VALUATION`; opsional/audit pada `CORRECTION` |
@@ -202,10 +203,14 @@ Menyimpan penyesuaian valuasi investasi (`VALUATION`) dan koreksi saldo (`CORREC
   - `fk_adj_created_by`: `FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE RESTRICT`
 - **Check Constraint:**
   - `chk_adj_type`: `adjustment_type IN ('VALUATION', 'CORRECTION')`
+  - `chk_adj_amount_nonzero`: `amount_delta <> 0` *(berlaku untuk `VALUATION` maupun `CORRECTION`, mencegah entri penyesuaian no-op bernilai nol)*
   - `chk_adj_valuation_values`: `adjustment_type <> 'VALUATION' OR (previous_value IS NOT NULL AND new_value IS NOT NULL AND new_value >= 0)`
   - `chk_adj_correction_note`: `adjustment_type <> 'CORRECTION' OR char_length(btrim(coalesce(note, ''))) > 0` (**OD-5.1-03**)
 - **Index:**
   - `idx_adj_user_account_date`: `(user_id, account_id, effective_date)`
+- **Mekanisme Penulisan (`VALUATION` vs `CORRECTION`):**
+  - `VALUATION` diproses melalui RPC `public.record_investment_valuation(...)` (`SECURITY INVOKER`, `RETURNS public.account_adjustments`), tetap dibentengi oleh `BEFORE INSERT` trigger pada `account_adjustments`.
+  - `CORRECTION` dibuat melalui **direct `INSERT` ke `account_adjustments`** (tanpa RPC khusus untuk `CORRECTION` pada V1), dengan seluruh validasi tetap ditegakkan oleh RLS, `CHECK` constraints (`amount_delta <> 0`, `note` wajib), dan `BEFORE INSERT` trigger.
 - **Dampak `CORRECTION` & `VALUATION` (OD-5.1-03):**
   - `CORRECTION` dapat diterapkan ke seluruh tipe rekening aset V1 (`CASH`, `BANK`, `E_WALLET`, `INVESTMENT`, `OTHER`) selama baseline saldo diketahui (`opening_balance IS NOT NULL` dan `effective_date >= opening_balance_date`).
   - `VALUATION` hanya untuk rekening `INVESTMENT` aktif dengan baseline diketahui.
@@ -241,7 +246,7 @@ Di bawah isolasi default PostgreSQL (`READ COMMITTED`), mengunci `accounts` hany
 
 ### Mekanisme Locking Bersama di Semua Operasi Ledger
 1. **Setiap mutasi yang memengaruhi ledger atau metadata saldo akun wajib mengunci baris `public.accounts` target dengan `SELECT ... FOR UPDATE` dalam transaksi database yang sama** sebelum melakukan validasi atau perubahan baris:
-   - **RPC `record_investment_valuation` (`VALUATION`):** Mengunci `(user_id, account_id)` `FOR UPDATE`, memeriksa status aktif & baseline, menghitung `previous_value` dan `hasSubsequentEntries`, lalu melakukan `INSERT` ke `account_adjustments`.
+   - **RPC `record_investment_valuation` (`VALUATION`, `RETURNS public.account_adjustments`):** Mengunci `(user_id, account_id)` `FOR UPDATE`, memeriksa status aktif & baseline, menghitung `previous_value` (rentang tanggal `opening_balance_date <= date <= effective_date`) dan `hasSubsequentEntries` (`date > effective_date`) secara konsisten dengan `src/domain/accounting/calculations.ts`, lalu melakukan `INSERT` ke `account_adjustments` dan mengembalikan baris `public.account_adjustments` yang tercipta.
    - **Trigger `BEFORE INSERT` pada `account_adjustments` (`VALUATION` & `CORRECTION`):** Mengunci `(user_id, NEW.account_id)` `FOR UPDATE` sebelum memverifikasi `is_active = true`, `opening_balance IS NOT NULL`, `effective_date >= opening_balance_date`, dan (khusus `VALUATION`) memverifikasi tidak ada subsequent entries serta kesesuaian `previous_value` & `amount_delta`.
    - **Trigger `BEFORE INSERT / UPDATE` pada `transactions` (`TG_OP` Branching untuk `INCOME`, `EXPENSE`, `TRANSFER`, Soft-Delete, & Restore):**
      - **Pada jalur `INSERT` (`IF TG_OP = 'INSERT'`):** Hanya mengambil UUID rekening dari **`NEW`** (`NEW.account_id`, `NEW.destination_account_id`). **Dilarang mengakses `OLD` pada jalur `INSERT`**.
@@ -257,14 +262,21 @@ Di bawah isolasi default PostgreSQL (`READ COMMITTED`), mengunci `accounts` hany
 ### 5.1 Konsistensi Audit Metadata `transactions` (Temuan 3)
 Trigger `BEFORE INSERT / UPDATE` pada `transactions` menegakkan secara ketat di server (mengabaikan nilai spoofing dari klien):
 - **`INSERT`:** Menetapkan `NEW.created_at := now()`, `NEW.updated_at := now()`, `NEW.deleted_at := NULL`, `NEW.deleted_by := NULL`, `NEW.deletion_reason := NULL`, serta memastikan `auth.uid() IS NOT NULL` (saat dipanggil dari sesi klien) atau `NEW.user_id = auth.uid()`.
-- **`UPDATE` Umum:** Mengunci `NEW.id := OLD.id`, `NEW.user_id := OLD.user_id`, `NEW.created_at := OLD.created_at`, `NEW.source_type := OLD.source_type`, dan memperbarui `NEW.updated_at := now()`.
+- **`UPDATE` Umum (Edit Transaksi Aktif & Preservasi Per Kolom):**
+  - Mengunci `NEW.id := OLD.id`, `NEW.user_id := OLD.user_id`, `NEW.created_at := OLD.created_at`, `NEW.source_type := OLD.source_type`, dan memperbarui `NEW.updated_at := now()`.
+  - **Preservasi Relasi Historis Per Kolom (`IS DISTINCT FROM` / `IS NOT DISTINCT FROM`):** Trigger memeriksa masing-masing kolom relasi secara individual:
+    - Jika `NEW.account_id IS DISTINCT FROM OLD.account_id`: wajib rekening sumber baru memiliki `is_active = true`. Jika `IS NOT DISTINCT FROM`, referensi historis dipertahankan (**OD-5.1-07**).
+    - Jika `NEW.destination_account_id IS DISTINCT FROM OLD.destination_account_id` (dan tidak `NULL`): wajib rekening tujuan baru memiliki `is_active = true`. Jika `IS NOT DISTINCT FROM`, referensi historis dipertahankan.
+    - Jika `NEW.category_id IS DISTINCT FROM OLD.category_id` (dan tidak `NULL`): wajib kategori baru memiliki `is_active = true`. Jika `IS NOT DISTINCT FROM`, referensi historis dipertahankan.
+    - Tidak diperbolehkan menukar posisi akun nonaktif secara silang (mis. memindahkan akun nonaktif dari `OLD.account_id` ke `NEW.destination_account_id`) karena kolom target mengalami `IS DISTINCT FROM`.
 - **Transisi Soft-Delete (`OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL`):**
   - Memaksa `NEW.deleted_at := now()` dan `NEW.deleted_by := auth.uid()` (melempar exception jika `auth.uid() IS NULL`).
   - Menolak perubahan kolom isi transaksi (`transaction_type`, `amount`, `transaction_date`, `description`, `account_id`, `destination_account_id`, `category_id`, `payment_method`, `notes`) dalam pernyataan soft-delete agar snapshot audit tidak dimanipulasi saat penghapusan.
 - **Baris Sudah Terhapus (`OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NOT NULL`):** Ditolak (`RAISE EXCEPTION`) — transaksi terhapus wajib di-restore terlebih dahulu sebelum diubah.
 - **Transisi Restore (`OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL`):**
   - Otomatis membersihkan metadata penghapusan (`NEW.deleted_by := NULL`, `NEW.deletion_reason := NULL`).
-  - Memvalidasi ulang kepemilikan serta status aktif rekening & kategori (`is_active = true`), sekaligus memastikan `NEW.transaction_date >= opening_balance_date` untuk setiap rekening terlibat (`account_id` serta `destination_account_id` bila `TRANSFER`) yang memiliki `opening_balance IS NOT NULL` (melarang restore transaksi yang tanggalnya lebih awal dari baseline `opening_balance_date`).
+  - **Wajib memvalidasi seluruh akun (`account_id`, serta `destination_account_id` bila `TRANSFER`) dan kategori (`category_id` bila `INCOME`/`EXPENSE`) berstatus aktif (`is_active = true`)** — tidak ada pengecualian preservasi saat `restore`; jika ada yang nonaktif, restore ditolak sampai entitas tersebut diaktifkan kembali.
+  - Memastikan `NEW.transaction_date >= opening_balance_date` untuk setiap rekening terlibat yang memiliki `opening_balance IS NOT NULL` (melarang restore transaksi pra-baseline).
 
 ### 5.2 Inisialisasi Pertama `opening_balance` (`NULL` → Diketahui) & Penguncian Histori (Temuan 4)
 - **Aturan Transisi yang Ditetapkan (`accounts BEFORE UPDATE` Trigger):**
@@ -276,7 +288,7 @@ Trigger `BEFORE INSERT / UPDATE` pada `transactions` menegakkan secara ketat di 
   5. **Penyelarasan Kode Frontend:** Penyelarasan `accountService.ts` dan `AccountDialog.tsx` agar membolehkan inisialisasi pertama `NULL -> diketahui` sekaligus mengunci perubahan sesudah diketahui bila ada histori aktif maupun *soft-deleted* dijadwalkan pada **Step 5.2 (Tahap 8)**.
 
 ### 5.3 Privileges Column-Level (`INSERT` & `UPDATE`) & Anti-Bypass RPC `SECURITY INVOKER` (Temuan 6)
-- RPC `public.record_investment_valuation(p_account_id uuid, p_new_value numeric, p_effective_date date, p_note text)` berjalan sebagai **`SECURITY INVOKER`** agar tunduk penuh pada `auth.uid()` dan RLS.
+- RPC `public.record_investment_valuation(p_account_id uuid, p_new_value numeric, p_effective_date date, p_note text)` berjalan sebagai **`SECURITY INVOKER`** dengan **`RETURNS public.account_adjustments`** agar tunduk penuh pada `auth.uid()` dan RLS.
 - **Aturan Kolom `updated_at`:** Trigger server penetapan `updated_at := now()` (`BEFORE UPDATE`) **hanya berlaku pada empat tabel yang memiliki kolom `updated_at` (`profiles`, `accounts`, `categories`, `transactions`)**. Tabel `account_adjustments` bersifat *append-only* dan **tidak memiliki kolom `updated_at`** maupun hak `UPDATE`.
 - **Privilege Minimal Eksplisit (`authenticated` — Column-Level `INSERT` & Column-Level `UPDATE`):**
   - `REVOKE ALL ON FUNCTION public.record_investment_valuation(uuid, numeric, date, text) FROM PUBLIC, anon;`
@@ -285,11 +297,11 @@ Trigger `BEFORE INSERT / UPDATE` pada `transactions` menegakkan secara ketat di 
   - `GRANT SELECT, INSERT (name, account_type, institution_name, opening_balance, opening_balance_date, notes), UPDATE (name, account_type, institution_name, opening_balance, opening_balance_date, is_active, notes) ON public.accounts TO authenticated;` *(kolom `id`, `user_id`, `currency`, `is_active` saat insert, `created_at`, `updated_at` menggunakan default/trigger server; memegang column-level `UPDATE` + `SELECT` memenuhi syarat PostgreSQL untuk `SELECT ... FOR UPDATE` pada `accounts`; `SupabaseAccountService.create()` hanya mengirim 6 kolom input tersebut tanpa field sistem)*
   - `GRANT SELECT, INSERT (name, category_type), UPDATE (name, is_active) ON public.categories TO authenticated;` *(kolom `id`, `user_id`, `is_default`, `is_active` saat insert, `created_at`, `updated_at` menggunakan default/trigger server; `SupabaseCategoryService.create()` hanya mengirim `name` dan `category_type`)*
   - `GRANT SELECT, INSERT (transaction_type, amount, transaction_date, description, account_id, destination_account_id, category_id, payment_method, notes, source_type), UPDATE (transaction_type, amount, transaction_date, description, account_id, destination_account_id, category_id, payment_method, notes, deleted_at, deletion_reason) ON public.transactions TO authenticated;` *(kolom `id`, `user_id`, `created_at`, `updated_at`, `deleted_at` saat insert, `deleted_by`, `deletion_reason` saat insert ditetapkan via default/trigger; `SupabaseTransactionService.create()` tidak mengirim field sistem)*
-  - `GRANT SELECT, INSERT (account_id, adjustment_type, amount_delta, effective_date, previous_value, new_value, note) ON public.account_adjustments TO authenticated;` *(kolom `id`, `user_id`, `created_at`, `created_by` ditetapkan default/trigger; tanpa `UPDATE`, tanpa `DELETE`, dan tanpa `updated_at`; kompatibel dengan `record_investment_valuation` RPC dan payload insert service)*
-- **Penutupan Celah Direct PostgREST `INSERT`:** Karena `authenticated` memegang column-level `GRANT INSERT` pada `account_adjustments`, panggilan `POST /rest/v1/account_adjustments` langsung dari luar RPC akan **ditolak langsung oleh privilege** jika mencoba memalsukan kolom sistem (`id`, `user_id`, `created_at`, `created_by`), dan tetap melewati `BEFORE INSERT` trigger pada `account_adjustments` yang:
-  1. Mengunci akun `FOR UPDATE`, memaksa `NEW.user_id := auth.uid()`, `NEW.created_by := auth.uid()`, `NEW.created_at := now()`.
+  - `GRANT SELECT, INSERT (account_id, adjustment_type, amount_delta, effective_date, previous_value, new_value, note) ON public.account_adjustments TO authenticated;` *(kolom `id`, `user_id`, `created_at`, `created_by` ditetapkan default/trigger; tanpa `UPDATE`, tanpa `DELETE`, dan tanpa `updated_at`; dipakai oleh RPC `record_investment_valuation` dan direct `INSERT` untuk `CORRECTION`)*
+- **Penutupan Celah Direct PostgREST `INSERT` (`VALUATION` & `CORRECTION`):** Karena `authenticated` memegang column-level `GRANT INSERT` pada `account_adjustments` (digunakan langsung oleh `CORRECTION` dan secara invoker oleh `record_investment_valuation`), panggilan `POST /rest/v1/account_adjustments` langsung akan **ditolak oleh privilege** jika mencoba memalsukan kolom sistem (`id`, `user_id`, `created_at`, `created_by`), dan tetap melewati `BEFORE INSERT` trigger pada `account_adjustments` yang:
+  1. Mengunci akun `FOR UPDATE`, memaksa `NEW.user_id := auth.uid()`, `NEW.created_by := auth.uid()`, `NEW.created_at := now()`, serta memvalidasi `NEW.amount_delta <> 0`.
   2. Memastikan `accounts.is_active = true`, `opening_balance IS NOT NULL`, dan `NEW.effective_date >= opening_balance_date` (baik untuk `VALUATION` maupun `CORRECTION`).
-  3. Khusus `VALUATION`: memvalidasi `account_type = 'INVESTMENT'`, menolak apabila `hasSubsequentEntries = true`, menghitung `v_prev` server-side as-of `effective_date`, dan mewajibkan `NEW.previous_value = v_prev` serta `NEW.amount_delta = NEW.new_value - v_prev` (menolak angka palsu dari klien).
+  3. Khusus `VALUATION`: memvalidasi `account_type = 'INVESTMENT'`, menolak apabila `hasSubsequentEntries = true` (`transaction_date > effective_date` atau `adj.effective_date > effective_date`), menghitung `v_prev` server-side as-of `effective_date` (`opening_balance_date <= date <= effective_date`, konsisten dengan `calculations.ts`), dan mewajibkan `NEW.previous_value = v_prev` serta `NEW.amount_delta = NEW.new_value - v_prev` (menolak angka palsu dari klien).
 
 ### 5.4 Provisioning Default Pengguna Baru (`OD-5.1-08`)
 - Trigger `AFTER INSERT ON auth.users` memanggil `public.handle_new_user()` (`SECURITY DEFINER`, `SET search_path = ''`, seluruh referensi tabel/fungsi *schema-qualified* seperti `public.profiles`, `public.categories`, `pg_catalog.*`).
@@ -313,6 +325,7 @@ Trigger `BEFORE INSERT / UPDATE` pada `transactions` menegakkan secara ketat di 
 | **TR-5.1-01** | User Deletion & FK | **FINAL (Disetujui V1)** | `profiles.id -> auth.users(id)` memakai `ON DELETE CASCADE`; seluruh FK domain anak & relasi keuangan/audit memakai `ON DELETE RESTRICT`; *Restricted User Deletion* disetujui untuk V1 (penghapusan user berdata memakai prosedur terurut admin; self-service deletion dijadwalkan pasca-V1 pada `OD-5.1-09`). |
 | **TR-5.1-02** | Concurrency & Locking | **FINAL** | Seluruh mutasi ledger (`transactions` dengan branching `TG_OP`, `account_adjustments`, `VALUATION` RPC) mengunci baris `accounts` `FOR UPDATE` berurutan `ORDER BY id ASC`. |
 | **TR-5.1-03** | Opening Balance (`NULL` → Diketahui & Penguncian) | **FINAL** | Inisialisasi pertama `NULL` → diketahui (termasuk `0`) diizinkan meski sudah ada transaksi (transaksi `< opening_balance_date` dikecualikan dari saldo baseline & restore pra-baseline ditolak); setelah diketahui, perubahan dikunci bila ada histori aktif maupun soft-deleted. |
+| **TR-5.2-01** | Keputusan Final Step 5.2.2 | **FINAL** | `record_investment_valuation` memakai `RETURNS public.account_adjustments`; `amount_delta <> 0`; `CORRECTION` via direct `INSERT` + trigger/RLS tanpa RPC khusus V1; `restore` wajib akun/kategori `is_active = true`; preservasi edit historis per kolom via `IS DISTINCT FROM` / `IS NOT DISTINCT FROM`; batas tanggal `>` dan `<=` identik dengan `calculations.ts`. |
 
 ---
 

@@ -26,8 +26,6 @@ export interface Account {
   notes?: string | null;
   createdAt: string;
   updatedAt: string;
-  deletedAt: string | null;
-  deletedBy: string | null;
 }
 
 export interface AccountInput {

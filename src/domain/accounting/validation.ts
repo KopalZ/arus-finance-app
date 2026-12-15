@@ -180,7 +180,7 @@ export function validateLedgerTransactionInput(
 
   if (accountMap && input.accountId) {
     const sourceAccount = accountMap.get(input.accountId);
-    if (!sourceAccount || sourceAccount.deletedAt !== null || !sourceAccount.isActive) {
+    if (!sourceAccount || !sourceAccount.isActive) {
       errors.push("Rekening sumber tidak ditemukan atau sudah tidak aktif.");
     } else if (context.userId && sourceAccount.userId !== context.userId) {
       errors.push("Rekening sumber tidak dimiliki oleh pengguna ini.");
@@ -194,7 +194,7 @@ export function validateLedgerTransactionInput(
       errors.push("Rekening sumber dan rekening tujuan transfer harus berbeda.");
     } else if (accountMap) {
       const destAccount = accountMap.get(input.destinationAccountId);
-      if (!destAccount || destAccount.deletedAt !== null || !destAccount.isActive) {
+      if (!destAccount || !destAccount.isActive) {
         errors.push("Rekening tujuan tidak ditemukan atau sudah tidak aktif.");
       } else if (context.userId && destAccount.userId !== context.userId) {
         errors.push("Rekening tujuan tidak dimiliki oleh pengguna ini.");
@@ -241,7 +241,7 @@ export function validateValuationUpdateInput(
 ): ValidationSummary {
   const errors: string[] = [];
 
-  if (!account || account.deletedAt !== null || !account.isActive) {
+  if (!account || !account.isActive) {
     errors.push("Rekening investasi tidak ditemukan atau tidak aktif.");
     return { valid: false, errors };
   }

@@ -6,42 +6,84 @@ import { Button } from "../components/ui/Button";
 import { BRAND } from "../config/brand";
 import { PHASE_1_FEATURES } from "../config/features";
 import { useAppState } from "../context/useAppState";
+import { useAuth } from "../context/useAuth";
 
 export function SettingsPage() {
-  const { profile, emailConnections, updateProfile } = useAppState();
-  const [fullName, setFullName] = useState(profile.fullName);
-  const [email, setEmail] = useState(profile.email);
-  const [profileError, setProfileError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState(false);
+  const { profile, emailConnections } = useAppState();
+  const { user, profileName, authMode, updateProfileName, updateEmail } = useAuth();
+
+  const [draftFullName, setDraftFullName] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [nameSavedNotice, setNameSavedNotice] = useState(false);
+  const [isSavingName, setIsSavingName] = useState(false);
+
+  const [newEmail, setNewEmail] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [emailNotice, setEmailNotice] = useState<string | null>(null);
+  const [isSavingEmail, setIsSavingEmail] = useState(false);
 
   const hasConnectedEmail = emailConnections.some((conn) => conn.status === "connected");
+  const currentCanonicalEmail = user?.email ?? profile.email;
+  const fullNameValue =
+    draftFullName ?? (authMode === "supabase" ? profileName ?? "" : profile.fullName);
 
-  const handleProfileSave = (event: FormEvent) => {
+  const handleNameSave = async (event: FormEvent) => {
     event.preventDefault();
-    setSavedNotice(false);
+    setNameSavedNotice(false);
+    setNameError(null);
 
-    if (!fullName.trim()) {
-      setProfileError("Nama lengkap tidak boleh kosong.");
-      return;
-    }
-    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setProfileError("Masukkan alamat email yang valid.");
+    if (fullNameValue.trim().length < 2) {
+      setNameError("Nama lengkap minimal 2 karakter.");
       return;
     }
 
-    setProfileError(null);
-    updateProfile({ fullName, email });
-    setSavedNotice(true);
+    setIsSavingName(true);
+    try {
+      const result = await updateProfileName(fullNameValue);
+      if (result.error) {
+        setNameError(result.error);
+        return;
+      }
+      setDraftFullName(null);
+      setNameSavedNotice(true);
+    } finally {
+      setIsSavingName(false);
+    }
+  };
+
+  const handleEmailChange = async (event: FormEvent) => {
+    event.preventDefault();
+    setEmailNotice(null);
+    setEmailError(null);
+
+    const trimmed = newEmail.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setEmailError("Masukkan alamat email baru yang valid.");
+      return;
+    }
+
+    setIsSavingEmail(true);
+    try {
+      const result = await updateEmail(trimmed);
+      if (result.error) {
+        setEmailError(result.error);
+        return;
+      }
+      setNewEmail("");
+      setEmailNotice(result.message ?? "Permintaan perubahan email berhasil diproses.");
+    } finally {
+      setIsSavingEmail(false);
+    }
   };
 
   return (
     <div className="w-full min-w-0 max-w-3xl space-y-6">
       <p className="text-sm text-slate-600">
-        Kelola profil sesi, mata uang dasar, preferensi tampilan, serta status integrasi terencana.
+        Kelola profil akun, alamat email autentikasi, mata uang dasar, preferensi tampilan, serta status integrasi terencana.
       </p>
 
       <div className="divide-y divide-slate-200 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xs">
-        {/* Profile information */}
+        {/* Profile full name (public.profiles.full_name) */}
         <section className="p-4 sm:p-6">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -51,60 +93,119 @@ export function SettingsPage() {
               <div>
                 <h2 className="text-sm font-semibold text-slate-900">Informasi profil</h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Profil tampilan lokal (sesi memori). Email autentikasi akan dikelola oleh Supabase Auth pada fase berikutnya.
+                  {authMode === "supabase"
+                    ? "Nama tampilan disimpan pada tabel profiles di akun Anda."
+                    : "Profil tampilan lokal (sesi memori)."}
                 </p>
               </div>
             </div>
-            <Badge tone="neutral">{BRAND.phaseLabel}</Badge>
+            <Badge tone={authMode === "supabase" ? "emerald" : "neutral"}>
+              {authMode === "supabase" ? "Supabase Auth" : BRAND.phaseLabel}
+            </Badge>
           </div>
 
-          <form onSubmit={handleProfileSave} noValidate className="mt-5 space-y-4">
+          <form onSubmit={handleNameSave} noValidate className="mt-5 space-y-4">
+            <div>
+              <label htmlFor="settings-name" className="block text-xs font-medium text-slate-700 mb-1">
+                Nama lengkap
+              </label>
+              <input
+                id="settings-name"
+                type="text"
+                value={fullNameValue}
+                onChange={(e) => {
+                  setDraftFullName(e.target.value);
+                  setNameSavedNotice(false);
+                  setNameError(null);
+                }}
+                placeholder="Minimal 2 karakter"
+                className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+              />
+            </div>
+
+            {nameError ? <p className="text-xs text-red-600">{nameError}</p> : null}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                {nameSavedNotice ? (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {authMode === "supabase"
+                      ? "Nama profil berhasil diperbarui."
+                      : "Nama profil diperbarui untuk sesi saat ini."}
+                  </span>
+                ) : null}
+              </div>
+              <Button type="submit" variant="primary" size="sm" disabled={isSavingName}>
+                {isSavingName ? "Menyimpan..." : "Simpan nama"}
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        {/* Authentication email (auth.users.email via supabase.auth.updateUser) */}
+        <section className="p-4 sm:p-6">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600">
+              <Mail className="h-4 w-4" strokeWidth={1.75} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900">Alamat email akun</h2>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {authMode === "supabase"
+                  ? "Email autentikasi dikelola terpisah oleh Supabase Auth. Perubahan email memicu tautan verifikasi jika konfirmasi email aktif."
+                  : "Email simulasi untuk sesi lokal."}
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleEmailChange} noValidate className="mt-5 space-y-4">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label htmlFor="settings-name" className="block text-xs font-medium text-slate-700 mb-1">
-                  Nama lengkap
+                <label htmlFor="settings-current-email" className="block text-xs font-medium text-slate-700 mb-1">
+                  Email saat ini
                 </label>
                 <input
-                  id="settings-name"
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => {
-                    setFullName(e.target.value);
-                    setSavedNotice(false);
-                  }}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  id="settings-current-email"
+                  type="email"
+                  value={currentCanonicalEmail}
+                  readOnly
+                  disabled
+                  className="w-full rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-600"
                 />
               </div>
               <div>
-                <label htmlFor="settings-email" className="block text-xs font-medium text-slate-700 mb-1">
-                  Alamat email
+                <label htmlFor="settings-new-email" className="block text-xs font-medium text-slate-700 mb-1">
+                  Email baru
                 </label>
                 <input
-                  id="settings-email"
+                  id="settings-new-email"
                   type="email"
-                  value={email}
+                  value={newEmail}
                   onChange={(e) => {
-                    setEmail(e.target.value);
-                    setSavedNotice(false);
+                    setNewEmail(e.target.value);
+                    setEmailNotice(null);
+                    setEmailError(null);
                   }}
-                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+                  placeholder="email.baru@contoh.id"
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
               </div>
             </div>
 
-            {profileError ? <p className="text-xs text-red-600">{profileError}</p> : null}
+            {emailError ? <p className="text-xs text-red-600">{emailError}</p> : null}
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                {savedNotice ? (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
-                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.75} />
-                    Profil diperbarui untuk sesi saat ini.
+              <div className="min-w-0 flex-1">
+                {emailNotice ? (
+                  <span className="inline-flex items-start gap-1.5 text-xs font-medium text-emerald-700">
+                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" strokeWidth={1.75} />
+                    <span>{emailNotice}</span>
                   </span>
                 ) : null}
               </div>
-              <Button type="submit" variant="primary" size="sm">
-                Simpan profil
+              <Button type="submit" variant="secondary" size="sm" disabled={isSavingEmail}>
+                {isSavingEmail ? "Mengirim..." : "Ubah email"}
               </Button>
             </div>
           </form>
@@ -200,7 +301,7 @@ export function SettingsPage() {
                 variant="secondary"
                 size="sm"
                 disabled={!PHASE_1_FEATURES.gmailIntegrationEnabled}
-                title="Integrasi OAuth Gmail dinonaktifkan oleh feature flag pada tahap mock."
+                title="Integrasi OAuth Gmail dinonaktifkan oleh feature flag dan dijadwalkan pada fase integrasi berikutnya."
               >
                 Hubungkan Gmail
               </Button>

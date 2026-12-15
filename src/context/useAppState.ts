@@ -24,6 +24,8 @@ export interface AppStateContextValue {
   emailConnections: EmailConnectionSummary[];
   profile: UserProfile;
   isLoading: boolean;
+  loadError: string | null;
+  retryLoad: () => Promise<void>;
   addTransaction: (input: LedgerTransactionInput) => Promise<LedgerTransaction>;
   updateTransaction: (id: string, input: LedgerTransactionInput) => Promise<LedgerTransaction>;
   softDeleteTransaction: (id: string, reason?: string) => Promise<LedgerTransaction>;
@@ -38,7 +40,6 @@ export interface AppStateContextValue {
   updateCategory: (id: string, name: string) => Promise<Category>;
   deactivateCategory: (id: string) => Promise<Category>;
   reactivateCategory: (id: string) => Promise<Category>;
-  updateProfile: (next: Pick<UserProfile, "fullName" | "email">) => void;
 }
 
 export const AppStateContext = createContext<AppStateContextValue | null>(null);

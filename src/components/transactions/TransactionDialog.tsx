@@ -48,7 +48,7 @@ function TransactionFormBody({
   onSave,
 }: TransactionFormBodyProps) {
   const { accounts, categories, profile } = useAppState();
-  const activeAccounts = accounts.filter((acc) => acc.isActive && acc.deletedAt === null);
+  const activeAccounts = accounts.filter((acc) => acc.isActive);
   const activeCategories = categories.filter((cat) => cat.isActive);
 
   const isEditing = Boolean(initialTransaction);
@@ -205,7 +205,7 @@ function TransactionFormBody({
       : activeCategories;
 
     const domainCheck = validateLedgerTransactionInput(candidateInput, {
-      userId: profile.id,
+      userId: activeAccounts[0]?.userId ?? profile.id,
       accounts: activeAccounts,
       categories: allowedCategories,
       preservedCategoryId: initialTransaction?.categoryId ?? null,

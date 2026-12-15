@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Lock } from "lucide-react";
+import { AlertTriangle, Lock } from "lucide-react";
 import { useAppState } from "../../context/useAppState";
 import {
-  isActiveAdjustment,
+  compareISODates,
   isActiveTransaction,
   isValidISODate,
   validateAccountInput,
@@ -49,23 +49,19 @@ function AccountFormBody({
   const { transactions, adjustments } = useAppState();
   const isEditing = Boolean(initialAccount);
 
-  const hasLedgerHistory = initialAccount
+  const hasAnyLedgerHistory = initialAccount
     ? transactions.some(
-        (tx) =>
-          isActiveTransaction(tx) &&
-          (tx.accountId === initialAccount.id || tx.destinationAccountId === initialAccount.id)
-      ) ||
-      adjustments.some(
-        (adj) => isActiveAdjustment(adj) && adj.accountId === initialAccount.id
-      )
+        (tx) => tx.accountId === initialAccount.id || tx.destinationAccountId === initialAccount.id
+      ) || adjustments.some((adj) => adj.accountId === initialAccount.id)
     : false;
+
+  const isOpeningBalanceLocked = Boolean(
+    initialAccount && initialAccount.openingBalance !== null && hasAnyLedgerHistory
+  );
 
   const hasValuationAdjustments = initialAccount
     ? adjustments.some(
-        (adj) =>
-          isActiveAdjustment(adj) &&
-          adj.accountId === initialAccount.id &&
-          adj.adjustmentType === "VALUATION"
+        (adj) => adj.accountId === initialAccount.id && adj.adjustmentType === "VALUATION"
       )
     : false;
 
@@ -95,6 +91,23 @@ function AccountFormBody({
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const isFirstBaselineInit = Boolean(
+    initialAccount &&
+      initialAccount.openingBalance === null &&
+      openingMode === "known" &&
+      isValidISODate(openingBalanceDate)
+  );
+
+  const preBaselineActiveTxCount =
+    initialAccount && isFirstBaselineInit
+      ? transactions.filter(
+          (tx) =>
+            isActiveTransaction(tx) &&
+            (tx.accountId === initialAccount.id || tx.destinationAccountId === initialAccount.id) &&
+            compareISODates(tx.transactionDate, openingBalanceDate) < 0
+        ).length
+      : 0;
+
   const amountCheck =
     openingMode === "known"
       ? validateMonetaryAmount(openingBalanceText, { allowZero: true, maxDecimals: 2 })
@@ -111,7 +124,10 @@ function AccountFormBody({
     let resolvedOpeningBalance: number | null = null;
     let resolvedOpeningDate: string | null = null;
 
-    if (openingMode === "known") {
+    if (isOpeningBalanceLocked && initialAccount) {
+      resolvedOpeningBalance = initialAccount.openingBalance;
+      resolvedOpeningDate = initialAccount.openingBalanceDate;
+    } else if (openingMode === "known") {
       if (!amountCheck || !amountCheck.valid) {
         nextErrors.openingBalance =
           amountCheck && !amountCheck.valid
@@ -137,12 +153,14 @@ function AccountFormBody({
       name: name.trim(),
       accountType,
       institutionName: institutionName.trim() || null,
-      openingBalance: hasLedgerHistory && initialAccount
-        ? initialAccount.openingBalance
-        : resolvedOpeningBalance,
-      openingBalanceDate: hasLedgerHistory && initialAccount
-        ? initialAccount.openingBalanceDate
-        : resolvedOpeningDate,
+      openingBalance:
+        isOpeningBalanceLocked && initialAccount
+          ? initialAccount.openingBalance
+          : resolvedOpeningBalance,
+      openingBalanceDate:
+        isOpeningBalanceLocked && initialAccount
+          ? initialAccount.openingBalanceDate
+          : resolvedOpeningDate,
       isActive: initialAccount?.isActive ?? true,
       notes: notes.trim() || null,
     };
@@ -228,7 +246,7 @@ function AccountFormBody({
       <div className="rounded-md border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-800">Pengaturan saldo awal</span>
-          {hasLedgerHistory ? (
+          {isOpeningBalanceLocked ? (
             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800">
               <Lock className="h-3 w-3" strokeWidth={1.75} />
               Terkunci
@@ -236,10 +254,10 @@ function AccountFormBody({
           ) : null}
         </div>
 
-        {hasLedgerHistory ? (
+        {isOpeningBalanceLocked ? (
           <div className="space-y-1.5 text-xs text-slate-600">
             <p>
-              Rekening ini sudah memiliki transaksi atau penyesuaian aktif, sehingga saldo awal tidak dapat diubah secara langsung karena akan memengaruhi seluruh saldo historis.
+              Rekening ini sudah memiliki saldo awal dan riwayat transaksi (aktif maupun terhapus) atau penyesuaian, sehingga saldo awal tidak dapat diubah secara langsung karena akan memengaruhi seluruh saldo historis.
             </p>
             <p className="font-medium text-slate-800 tabular-nums">
               Saldo awal saat ini:{" "}
@@ -350,6 +368,15 @@ function AccountFormBody({
                 Saldo awal dan tanggal saldo awal akan disimpan sebagai <strong>Belum diatur</strong>. Anda tetap dapat mencatat transaksi, namun saldo absolut rekening ini tidak akan dihitung sebagai Rp0.
               </p>
             )}
+
+            {isFirstBaselineInit && preBaselineActiveTxCount > 0 ? (
+              <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" strokeWidth={1.75} />
+                <span>
+                  Terdapat <strong>{preBaselineActiveTxCount} transaksi aktif</strong> pada rekening ini sebelum tanggal saldo awal ({formatDateID(openingBalanceDate)}). Transaksi sebelum tanggal saldo awal tidak akan dihitung ke saldo rekening pasca-baseline.
+                </span>
+              </div>
+            ) : null}
           </>
         )}
       </div>

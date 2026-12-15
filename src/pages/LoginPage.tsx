@@ -1,39 +1,68 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight, CheckCircle2, Eye, EyeOff, Info } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { AlertCircle, ArrowRight, CheckCircle2, Eye, EyeOff, Info } from "lucide-react";
 import { BrandMark } from "../components/ui/BrandMark";
 import { Button } from "../components/ui/Button";
 import { BRAND } from "../config/brand";
+import { useAuth } from "../context/useAuth";
 
 interface LoginErrors {
   email?: string;
   password?: string;
 }
 
+interface RedirectLocationState {
+  from?: {
+    pathname?: string;
+  };
+}
+
 export function LoginPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("raka.pratama@arus.id");
+  const location = useLocation();
+  const { signIn, authMode } = useAuth();
+
+  const [email, setEmail] = useState(() =>
+    authMode === "mock" ? "raka.pratama@arus.id" : ""
+  );
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<LoginErrors>({});
 
-  const handleSubmit = (event: FormEvent) => {
+  const redirectTarget =
+    (location.state as RedirectLocationState | null)?.from?.pathname || "/app/dashboard";
+
+  const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    setSubmitError(null);
+
     const nextErrors: LoginErrors = {};
 
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       nextErrors.email = "Masukkan alamat email yang valid.";
     }
-    if (!password.trim()) {
+    if (!password) {
       nextErrors.password = "Kata sandi wajib diisi.";
     }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    navigate("/app/dashboard");
+    setIsSubmitting(true);
+    try {
+      const result = await signIn(email, password);
+      if (result.error) {
+        setSubmitError(result.error);
+        return;
+      }
+      navigate(redirectTarget, { replace: true });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -68,7 +97,10 @@ export function LoginPage() {
         </div>
 
         <div className="border-t border-slate-200 pt-6 text-xs text-slate-500">
-          {BRAND.name} — {BRAND.phaseLabel}. Prototipe frontend menggunakan data simulasi.
+          {BRAND.name} —{" "}
+          {authMode === "supabase"
+            ? "Terhubung ke Supabase Auth untuk sesi multi-pengguna."
+            : `${BRAND.phaseLabel}. Prototipe frontend menggunakan data simulasi.`}
         </div>
       </div>
 
@@ -85,16 +117,30 @@ export function LoginPage() {
                 Masuk ke {BRAND.name}
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-slate-500">
-                Gunakan formulir di bawah untuk membuka ruang kerja demo.
+                {authMode === "supabase"
+                  ? "Masukkan email dan kata sandi akun Anda untuk mengakses ruang kerja."
+                  : "Gunakan formulir di bawah untuk membuka ruang kerja demo."}
               </p>
             </div>
 
-            <div className="mb-5 flex items-start gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
-              <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
-              <span>
-                Prototipe UI (belum terhubung ke Supabase Auth). Masukkan email dan kata sandi bebas untuk masuk ke ruang kerja demo.
-              </span>
-            </div>
+            {authMode === "mock" ? (
+              <div className="mb-5 flex items-start gap-2.5 rounded-md border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-600">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" strokeWidth={1.75} />
+                <span>
+                  Mode simulasi lokal aktif (VITE_DATA_PROVIDER=mock). Masukkan email dan kata sandi bebas untuk membuka ruang kerja demo.
+                </span>
+              </div>
+            ) : null}
+
+            {submitError ? (
+              <div
+                role="alert"
+                className="mb-5 flex items-start gap-2.5 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700"
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" strokeWidth={1.75} />
+                <span>{submitError}</span>
+              </div>
+            ) : null}
 
             <form onSubmit={handleSubmit} noValidate className="space-y-4">
               <div>
@@ -106,7 +152,10 @@ export function LoginPage() {
                   type="email"
                   autoComplete="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setSubmitError(null);
+                  }}
                   placeholder="nama@contoh.id"
                   className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                 />
@@ -125,8 +174,13 @@ export function LoginPage() {
                     type={showPassword ? "text" : "password"}
                     autoComplete="current-password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi demo"
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      setSubmitError(null);
+                    }}
+                    placeholder={
+                      authMode === "supabase" ? "Masukkan kata sandi" : "Masukkan kata sandi demo"
+                    }
                     className="w-full rounded-md border border-slate-300 bg-white py-2 pl-3 pr-10 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
                   />
                   <button
@@ -147,20 +201,22 @@ export function LoginPage() {
                 ) : null}
               </div>
 
-              <div className="flex items-center justify-between pt-1">
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-                  />
-                  Ingat saya (simulasi)
-                </label>
-              </div>
+              {authMode === "mock" ? (
+                <div className="flex items-center justify-between pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                    />
+                    Ingat saya (simulasi)
+                  </label>
+                </div>
+              ) : null}
 
-              <Button type="submit" variant="primary" className="w-full h-10">
-                <span>Masuk ke ruang kerja</span>
+              <Button type="submit" variant="primary" className="w-full h-10" disabled={isSubmitting}>
+                <span>{isSubmitting ? "Memproses..." : "Masuk ke ruang kerja"}</span>
                 <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
               </Button>
             </form>
@@ -168,7 +224,7 @@ export function LoginPage() {
             <p className="mt-6 border-t border-slate-200 pt-5 text-center text-xs text-slate-600">
               Belum memiliki akun?{" "}
               <Link to="/register" className="font-medium text-slate-900 hover:underline">
-                Daftar akun demo
+                {authMode === "supabase" ? "Daftar akun baru" : "Daftar akun demo"}
               </Link>
             </p>
           </div>

@@ -23,7 +23,7 @@ describe("Async Mock Services (Step 2)", () => {
     txSvc = new MockTransactionService();
   });
 
-  it("MockAccountService supports async list, create with unknown balance, update, and soft archive", async () => {
+  it("MockAccountService supports async list, create with unknown balance, update, and non-destructive deactivate", async () => {
     const initial = await accSvc.list();
     expect(initial).toHaveLength(7);
 
@@ -35,7 +35,7 @@ describe("Async Mock Services (Step 2)", () => {
       openingBalanceDate: null,
     });
     expect(created.openingBalance).toBeNull();
-    expect(created.deletedAt).toBeNull();
+    expect("deletedAt" in created).toBe(false);
 
     const updated = await accSvc.update(created.id, {
       name: "SeaBank Tabungan",
@@ -47,9 +47,8 @@ describe("Async Mock Services (Step 2)", () => {
     expect(updated.openingBalance).toBe(0);
     expect(updated.openingBalanceDate).toBe("2026-12-01");
 
-    const archived = await accSvc.deactivate(created.id);
-    expect(archived.isActive).toBe(false);
-    expect(archived.deletedAt).toBeNull();
+    const deactivatedAcc = await accSvc.deactivate(created.id);
+    expect(deactivatedAcc.isActive).toBe(false);
 
     const activeList = await accSvc.list();
     expect(activeList.some((a) => a.id === created.id)).toBe(false);

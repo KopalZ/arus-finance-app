@@ -9,6 +9,8 @@ import {
   X,
 } from "lucide-react";
 import { BRAND } from "../../config/brand";
+import { resolveDisplayUserName } from "../../context/authHelpers";
+import { useAuth } from "../../context/useAuth";
 import { BrandMark } from "../ui/BrandMark";
 
 interface SidebarProps {
@@ -26,6 +28,9 @@ const NAV_ITEMS = [
 ] as const;
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
+  const { authMode, user, profileName } = useAuth();
+  const displayName = resolveDisplayUserName({ profileName, user });
+
   const navContent = (
     <div className="flex h-full flex-col justify-between bg-white">
       <div>
@@ -78,16 +83,36 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
       </div>
 
       <div className="border-t border-slate-200 px-4 py-3.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-medium text-slate-700">{BRAND.phaseLabel}</span>
-          <span className="inline-flex items-center gap-1.5 text-slate-500">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            Data simulasi
-          </span>
-        </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-          State memori sesi. Perubahan akan reset saat halaman dimuat ulang.
-        </p>
+        {authMode === "supabase" ? (
+          <>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="truncate font-medium text-slate-700">{displayName}</span>
+              <span className="inline-flex shrink-0 items-center gap-1.5 text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                Supabase Auth
+              </span>
+            </div>
+            <p className="mt-1 truncate text-[11px] text-slate-500">
+              {user?.email ?? "Sesi aktif"}
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+              Kategori &amp; rekening tersambung ke Supabase Cloud. Transaksi &amp; penyesuaian sedang dalam tahap migrasi berikutnya.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-700">{BRAND.phaseLabel}</span>
+              <span className="inline-flex items-center gap-1.5 text-slate-500">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                Data simulasi
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+              State memori sesi. Perubahan akan reset saat halaman dimuat ulang.
+            </p>
+          </>
+        )}
       </div>
     </div>
   );

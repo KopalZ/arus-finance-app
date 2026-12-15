@@ -75,13 +75,12 @@ export function AccountsPage() {
   );
 
   const activeAccountCount = useMemo(
-    () => accounts.filter((acc) => acc.isActive && acc.deletedAt === null).length,
+    () => accounts.filter((acc) => acc.isActive).length,
     [accounts]
   );
 
   const visibleAccounts = useMemo(() => {
     return accounts.filter((acc) => {
-      if (acc.deletedAt !== null) return false;
       if (!showInactive && !acc.isActive) return false;
       if (typeFilter !== "ALL" && acc.accountType !== typeFilter) return false;
       return true;

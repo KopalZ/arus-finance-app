@@ -47,7 +47,7 @@ export function isActiveAdjustment(adj: AccountAdjustment): boolean {
 }
 
 export function isActiveAccount(account: Account): boolean {
-  return account.isActive && account.deletedAt === null;
+  return account.isActive;
 }
 
 /**
@@ -222,7 +222,7 @@ export function computeValuationAdjustment(
 }
 
 /**
- * 2. Computes balances for all active, non-deleted accounts.
+ * 2. Computes balances for all active accounts.
  */
 export function computeAllAccountBalances(
   accounts: readonly Account[],

@@ -63,10 +63,7 @@ export function TransactionsPage() {
   const [deletingTx, setDeletingTx] = useState<LedgerTransaction | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const filterableAccounts = useMemo(
-    () => accounts.filter((acc) => acc.deletedAt === null),
-    [accounts]
-  );
+  const filterableAccounts = accounts;
   const filterableCategories = categories;
 
   const accountNameById = useMemo(

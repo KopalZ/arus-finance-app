@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Calendar, ChevronDown, LogOut, Menu, Plus, Settings, User } from "lucide-react";
 import { useAppState } from "../../context/useAppState";
+import { useAuth } from "../../context/useAuth";
 import { formatFullDateID } from "../../utils/date";
 import { Button } from "../ui/Button";
 
@@ -17,8 +18,10 @@ export function TopHeader({
   onQuickAddTransaction,
 }: TopHeaderProps) {
   const { profile } = useAppState();
+  const { signOut, authMode } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const displayDate = formatFullDateID(new Date());
@@ -52,6 +55,17 @@ export function TopHeader({
     .slice(0, 2)
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("");
+
+  const handleSignOut = async () => {
+    setIsSigningOut(true);
+    try {
+      await signOut();
+      setMenuOpen(false);
+      navigate("/login", { replace: true });
+    } finally {
+      setIsSigningOut(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-20 flex h-15 w-full min-w-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
@@ -130,14 +144,18 @@ export function TopHeader({
                 <button
                   type="button"
                   role="menuitem"
+                  disabled={isSigningOut}
                   onClick={() => {
-                    setMenuOpen(false);
-                    navigate("/login");
+                    void handleSignOut();
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-50"
+                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
                 >
                   <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} />
-                  Keluar (Demo)
+                  {isSigningOut
+                    ? "Keluar..."
+                    : authMode === "supabase"
+                      ? "Keluar"
+                      : "Keluar (Demo)"}
                 </button>
               </div>
             </div>

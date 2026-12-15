@@ -1,9 +1,5 @@
 import { DEFAULT_USER_ID, INITIAL_MOCK_ACCOUNTS } from "../data/mockData";
-import {
-  isActiveAdjustment,
-  isActiveTransaction,
-  validateAccountInput,
-} from "../domain/accounting";
+import { validateAccountInput } from "../domain/accounting";
 import type { Account, AccountAdjustment, AccountInput } from "../types/account";
 import type { LedgerTransaction } from "../types/transaction";
 
@@ -18,25 +14,71 @@ export interface IAccountService {
   update(id: string, input: AccountInput, context?: AccountUpdateContext): Promise<Account>;
   deactivate(id: string): Promise<Account>;
   reactivate(id: string): Promise<Account>;
-  /** @deprecated Prefer deactivate(id) for non-destructive account deactivation. */
-  archive(id: string): Promise<Account>;
   reset(): Promise<Account[]>;
 }
 
 /**
+ * Shared TR-5.1-03 & VALUATION guard helper for account updates across mock and Supabase services.
+ */
+export function assertAccountUpdateAllowed(
+  existing: Account,
+  input: AccountInput,
+  context: AccountUpdateContext = {}
+): void {
+  const openingChanged =
+    input.openingBalance !== existing.openingBalance ||
+    input.openingBalanceDate !== existing.openingBalanceDate;
+
+  const hasAnyTx =
+    context.transactions?.some(
+      (tx) => tx.accountId === existing.id || tx.destinationAccountId === existing.id
+    ) ?? false;
+
+  const hasAnyAdjustments =
+    context.adjustments?.some((adj) => adj.accountId === existing.id) ?? false;
+
+  // TR-5.1-03: Allow first-time baseline initialization (null -> known >= 0).
+  // Once openingBalance is known, disallow subsequent changes if any transaction
+  // (active or soft-deleted) or adjustment references this account.
+  if (
+    existing.openingBalance !== null &&
+    openingChanged &&
+    (hasAnyTx || hasAnyAdjustments)
+  ) {
+    throw new Error(
+      "Saldo awal dan tanggal saldo awal terkunci karena rekening sudah memiliki riwayat transaksi atau penyesuaian."
+    );
+  }
+
+  const hasValuationAdjustments =
+    context.adjustments?.some(
+      (adj) => adj.accountId === existing.id && adj.adjustmentType === "VALUATION"
+    ) ?? false;
+
+  if (input.accountType !== existing.accountType && hasValuationAdjustments) {
+    throw new Error(
+      "Jenis rekening tidak dapat diubah karena sudah memiliki riwayat penyesuaian valuasi investasi."
+    );
+  }
+}
+
+/**
  * In-memory async mock implementation of IAccountService.
- * Replaceable by a Supabase PostgreSQL repository without changing UI components.
+ * Uses single lifecycle status `isActive` (OD-5.1-02) and TR-5.1-03 opening-balance guard.
  */
 export class MockAccountService implements IAccountService {
-  private items: Account[] = INITIAL_MOCK_ACCOUNTS.map((item) => ({ ...item }));
+  private readonly seedItems: readonly Account[];
+  private items: Account[];
+
+  constructor(initialItems: readonly Account[] = INITIAL_MOCK_ACCOUNTS) {
+    this.seedItems = initialItems.map((item) => ({ ...item }));
+    this.items = this.seedItems.map((item) => ({ ...item }));
+  }
 
   async list(options?: { includeInactive?: boolean }): Promise<Account[]> {
     const includeInactive = options?.includeInactive ?? false;
     return this.items
-      .filter((acc) => {
-        if (acc.deletedAt !== null) return false;
-        return includeInactive ? true : acc.isActive;
-      })
+      .filter((acc) => (includeInactive ? true : acc.isActive))
       .map((acc) => ({ ...acc }));
   }
 
@@ -60,8 +102,6 @@ export class MockAccountService implements IAccountService {
       notes: input.notes?.trim() || null,
       createdAt: now,
       updatedAt: now,
-      deletedAt: null,
-      deletedBy: null,
     };
     this.items = [...this.items, created];
     return { ...created };
@@ -78,45 +118,11 @@ export class MockAccountService implements IAccountService {
     }
 
     const existing = this.items.find((acc) => acc.id === id);
-    if (!existing || existing.deletedAt !== null) {
+    if (!existing) {
       throw new Error(`Rekening ${id} tidak ditemukan.`);
     }
 
-    const openingChanged =
-      input.openingBalance !== existing.openingBalance ||
-      input.openingBalanceDate !== existing.openingBalanceDate;
-
-    const hasActiveTx =
-      context.transactions?.some(
-        (tx) =>
-          isActiveTransaction(tx) &&
-          (tx.accountId === id || tx.destinationAccountId === id)
-      ) ?? false;
-
-    const hasActiveAdjustments =
-      context.adjustments?.some(
-        (adj) => isActiveAdjustment(adj) && adj.accountId === id
-      ) ?? false;
-
-    if (openingChanged && (hasActiveTx || hasActiveAdjustments)) {
-      throw new Error(
-        "Saldo awal dan tanggal saldo awal tidak dapat diubah langsung karena rekening sudah memiliki transaksi atau penyesuaian aktif."
-      );
-    }
-
-    const hasValuationAdjustments =
-      context.adjustments?.some(
-        (adj) =>
-          isActiveAdjustment(adj) &&
-          adj.accountId === id &&
-          adj.adjustmentType === "VALUATION"
-      ) ?? false;
-
-    if (input.accountType !== existing.accountType && hasValuationAdjustments) {
-      throw new Error(
-        "Jenis rekening tidak dapat diubah karena sudah memiliki riwayat penyesuaian valuasi investasi."
-      );
-    }
+    assertAccountUpdateAllowed(existing, input, context);
 
     const updated: Account = {
       ...existing,
@@ -135,7 +141,7 @@ export class MockAccountService implements IAccountService {
 
   async deactivate(id: string): Promise<Account> {
     const existing = this.items.find((acc) => acc.id === id);
-    if (!existing || existing.deletedAt !== null) {
+    if (!existing) {
       throw new Error(`Rekening ${id} tidak ditemukan.`);
     }
 
@@ -150,7 +156,7 @@ export class MockAccountService implements IAccountService {
 
   async reactivate(id: string): Promise<Account> {
     const existing = this.items.find((acc) => acc.id === id);
-    if (!existing || existing.deletedAt !== null) {
+    if (!existing) {
       throw new Error(`Rekening ${id} tidak ditemukan.`);
     }
 
@@ -163,12 +169,8 @@ export class MockAccountService implements IAccountService {
     return { ...updated };
   }
 
-  async archive(id: string): Promise<Account> {
-    return this.deactivate(id);
-  }
-
   async reset(): Promise<Account[]> {
-    this.items = INITIAL_MOCK_ACCOUNTS.map((item) => ({ ...item }));
+    this.items = this.seedItems.map((item) => ({ ...item }));
     return this.list();
   }
 }
