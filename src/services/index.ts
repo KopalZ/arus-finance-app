@@ -9,7 +9,9 @@ import type { ICategoryService } from "./categoryService";
 import { profileService } from "./profileService";
 import type { IProfileService } from "./profileService";
 import { SupabaseAccountService } from "./supabase/supabaseAccountService";
+import { SupabaseAccountAdjustmentService } from "./supabase/supabaseAdjustmentService";
 import { SupabaseCategoryService } from "./supabase/supabaseCategoryService";
+import { SupabaseTransactionService } from "./supabase/supabaseTransactionService";
 import { MockTransactionService } from "./transactionService";
 import type { ITransactionService } from "./transactionService";
 
@@ -25,10 +27,9 @@ export interface AppServiceRegistry {
 /**
  * Builds an isolated service registry for the specified provider mode.
  *
- * In "supabase" mode at Stage 8, profiles, categories, and accounts target Supabase Cloud;
- * un-migrated services (transactions, adjustments) are initialized EMPTY ([])
- * rather than loading INITIAL_MOCK_* so synthetic mock IDs never collide
- * with real Supabase PostgreSQL UUIDs before Stages 9-10 migrate them.
+ * - "supabase": All core V1 services (profiles, categories, accounts, transactions,
+ *   and adjustments/RPC) run against Supabase Cloud PostgreSQL with RLS.
+ * - "mock": Offline in-memory mock services remain intact for offline development and Vitest.
  */
 export function createServiceRegistry(
   mode: DataProviderMode = resolveDataProviderMode()
@@ -39,8 +40,8 @@ export function createServiceRegistry(
       profileService,
       categoryService: new SupabaseCategoryService(),
       accountService: new SupabaseAccountService(),
-      transactionService: new MockTransactionService([]),
-      adjustmentService: new MockAccountAdjustmentService([]),
+      transactionService: new SupabaseTransactionService(),
+      adjustmentService: new SupabaseAccountAdjustmentService(),
     };
   }
 

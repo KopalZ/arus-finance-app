@@ -287,7 +287,7 @@ export function TransactionsPage() {
           ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-            <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 tabular-nums">
               <span>
                 Menampilkan <strong className="font-semibold text-slate-800">{filtered.length}</strong>{" "}
                 entri
@@ -410,7 +410,7 @@ export function TransactionsPage() {
                           {isDeleted ? <Badge tone="red">Terhapus</Badge> : null}
                         </div>
                         {tx.notes ? (
-                          <p className="mt-0.5 text-xs text-slate-500 max-w-sm truncate">
+                          <p className="mt-0.5 text-xs text-slate-500 max-w-[180px] sm:max-w-sm truncate">
                             {tx.notes}
                           </p>
                         ) : null}
@@ -494,7 +494,7 @@ export function TransactionsPage() {
               {filtered.length}
             </span>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <Button
                 variant="secondary"
                 size="sm"

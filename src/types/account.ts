@@ -69,7 +69,6 @@ export interface AccountAdjustment {
   note: string | null;
   createdAt: string;
   createdBy: string;
-  deletedAt: string | null;
 }
 
 export interface ValuationUpdateInput {
@@ -77,4 +76,11 @@ export interface ValuationUpdateInput {
   newValue: number;
   effectiveDate: string; // YYYY-MM-DD
   note?: string | null;
+}
+
+export interface CorrectionAdjustmentInput {
+  accountId: string;
+  amountDelta: number;
+  effectiveDate: string; // YYYY-MM-DD
+  note: string;
 }

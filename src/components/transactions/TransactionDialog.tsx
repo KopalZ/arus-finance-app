@@ -8,6 +8,7 @@ import {
   validateMonetaryAmount,
 } from "../../domain/accounting";
 import { PAYMENT_METHODS } from "../../types/transaction";
+import type { Account } from "../../types/account";
 import type {
   AccountingTransactionType,
   LedgerTransaction,
@@ -53,12 +54,34 @@ function TransactionFormBody({
 
   const isEditing = Boolean(initialTransaction);
 
+  const preservedInactiveSourceAccount =
+    isEditing && initialTransaction
+      ? accounts.find((acc) => acc.id === initialTransaction.accountId && !acc.isActive) ?? null
+      : null;
+
+  const preservedInactiveDestAccount =
+    isEditing && initialTransaction?.destinationAccountId
+      ? accounts.find(
+          (acc) => acc.id === initialTransaction.destinationAccountId && !acc.isActive
+        ) ?? null
+      : null;
+
   const preservedInactiveCategory =
     isEditing && initialTransaction?.categoryId
       ? categories.find(
           (cat) => cat.id === initialTransaction.categoryId && !cat.isActive
         ) ?? null
       : null;
+
+  const sourceAccountOptions = [
+    ...activeAccounts,
+    ...(preservedInactiveSourceAccount ? [preservedInactiveSourceAccount] : []),
+  ];
+
+  const destAccountOptions = [
+    ...activeAccounts,
+    ...(preservedInactiveDestAccount ? [preservedInactiveDestAccount] : []),
+  ];
 
   const defaultAccountId =
     initialTransaction?.accountId ?? activeAccounts[0]?.id ?? "";
@@ -200,15 +223,28 @@ function TransactionFormBody({
             notes: notes.trim() || null,
           };
 
+    const allowedAccountsMap = new Map<string, Account>();
+    for (const acc of activeAccounts) allowedAccountsMap.set(acc.id, acc);
+    if (preservedInactiveSourceAccount) {
+      allowedAccountsMap.set(preservedInactiveSourceAccount.id, preservedInactiveSourceAccount);
+    }
+    if (preservedInactiveDestAccount) {
+      allowedAccountsMap.set(preservedInactiveDestAccount.id, preservedInactiveDestAccount);
+    }
+    const allowedAccounts = Array.from(allowedAccountsMap.values());
+
     const allowedCategories = preservedInactiveCategory
       ? [...activeCategories, preservedInactiveCategory]
       : activeCategories;
 
     const domainCheck = validateLedgerTransactionInput(candidateInput, {
-      userId: activeAccounts[0]?.userId ?? profile.id,
-      accounts: activeAccounts,
+      userId: activeAccounts[0]?.userId ?? allowedAccounts[0]?.userId ?? profile.id,
+      accounts: allowedAccounts,
       categories: allowedCategories,
+      preservedAccountId: initialTransaction?.accountId ?? null,
+      preservedDestinationAccountId: initialTransaction?.destinationAccountId ?? null,
       preservedCategoryId: initialTransaction?.categoryId ?? null,
+      preservedTransactionType: initialTransaction?.transactionType ?? null,
     });
 
     if (!domainCheck.valid) {
@@ -373,9 +409,11 @@ function TransactionFormBody({
             onChange={(e) => handleAccountChange(e.target.value)}
             className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
           >
-            {activeAccounts.map((acc) => (
+            {sourceAccountOptions.map((acc) => (
               <option key={acc.id} value={acc.id}>
-                {acc.name} ({acc.accountType})
+                {acc.isActive
+                  ? `${acc.name} (${acc.accountType})`
+                  : `${acc.name} (${acc.accountType} · Nonaktif · historis)`}
               </option>
             ))}
           </select>
@@ -399,11 +437,13 @@ function TransactionFormBody({
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
             >
               <option value="">Pilih rekening tujuan</option>
-              {activeAccounts
+              {destAccountOptions
                 .filter((acc) => acc.id !== accountId)
                 .map((acc) => (
                   <option key={acc.id} value={acc.id}>
-                    {acc.name} ({acc.accountType})
+                    {acc.isActive
+                      ? `${acc.name} (${acc.accountType})`
+                      : `${acc.name} (${acc.accountType} · Nonaktif · historis)`}
                   </option>
                 ))}
             </select>

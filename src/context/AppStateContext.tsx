@@ -4,7 +4,13 @@ import { DEFAULT_EMAIL_CONNECTIONS } from "../data/mockData";
 import type { ValuationCalculationResult } from "../domain/accounting";
 import { getServices } from "../services";
 import type { ValuationRecordResult } from "../services/adjustmentService";
-import type { Account, AccountInput, ValuationUpdateInput } from "../types/account";
+import type {
+  Account,
+  AccountAdjustment,
+  AccountInput,
+  CorrectionAdjustmentInput,
+  ValuationUpdateInput,
+} from "../types/account";
 import type { EmailConnectionSummary } from "../types/integration";
 import type {
   Category,
@@ -92,7 +98,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           services.accountService.list({ includeInactive: true }),
           services.categoryService.list({ includeInactive: true }),
           services.transactionService.list({ includeDeleted: true }),
-          services.adjustmentService.list({ includeDeleted: false }),
+          services.adjustmentService.list(),
         ]);
 
         if (!active) return;
@@ -144,7 +150,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         services.accountService.list({ includeInactive: true }),
         services.categoryService.list({ includeInactive: true }),
         services.transactionService.list({ includeDeleted: true }),
-        services.adjustmentService.list({ includeDeleted: false }),
+        services.adjustmentService.list(),
       ]);
 
       if (latestOwnerKeyRef.current !== ownerKeyAtCall) return;
@@ -222,17 +228,22 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const updateTransaction = useCallback(
     async (id: string, input: LedgerTransactionInput): Promise<LedgerTransaction> => {
       const ownerKeyAtCall = activeOwnerKey;
+      const existingTx = transactions.find((tx) => tx.id === id);
       const updated = await services.transactionService.update(id, input, {
         userId: validationOwnerId,
         accounts,
         categories,
+        preservedAccountId: existingTx?.accountId ?? null,
+        preservedDestinationAccountId: existingTx?.destinationAccountId ?? null,
+        preservedCategoryId: existingTx?.categoryId ?? null,
+        preservedTransactionType: existingTx?.transactionType ?? null,
       });
       patchActiveSlice(ownerKeyAtCall, {
         transactions: await services.transactionService.list({ includeDeleted: true }),
       });
       return updated;
     },
-    [activeOwnerKey, services, validationOwnerId, accounts, categories, patchActiveSlice]
+    [activeOwnerKey, services, transactions, validationOwnerId, accounts, categories, patchActiveSlice]
   );
 
   const softDeleteTransaction = useCallback(
@@ -320,9 +331,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       return services.adjustmentService.previewValuation(input, {
         account: targetAccount,
         transactions,
+        adjustments,
       });
     },
-    [services, accounts, transactions]
+    [services, accounts, transactions, adjustments]
   );
 
   const recordValuation = useCallback(
@@ -332,13 +344,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const result = await services.adjustmentService.recordValuation(input, {
         account: targetAccount,
         transactions,
+        adjustments,
       });
       patchActiveSlice(ownerKeyAtCall, {
-        adjustments: await services.adjustmentService.list({ includeDeleted: false }),
+        adjustments: await services.adjustmentService.list(),
       });
       return result;
     },
-    [activeOwnerKey, services, accounts, transactions, patchActiveSlice]
+    [activeOwnerKey, services, accounts, transactions, adjustments, patchActiveSlice]
+  );
+
+  const recordCorrection = useCallback(
+    async (input: CorrectionAdjustmentInput): Promise<AccountAdjustment> => {
+      const ownerKeyAtCall = activeOwnerKey;
+      const targetAccount = accounts.find((acc) => acc.id === input.accountId);
+      const created = await services.adjustmentService.recordCorrection(input, {
+        account: targetAccount,
+      });
+      patchActiveSlice(ownerKeyAtCall, {
+        adjustments: await services.adjustmentService.list(),
+      });
+      return created;
+    },
+    [activeOwnerKey, services, accounts, patchActiveSlice]
   );
 
   const addCategory = useCallback(
@@ -410,6 +438,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       reactivateAccount,
       previewValuation,
       recordValuation,
+      recordCorrection,
       addCategory,
       updateCategory,
       deactivateCategory,
@@ -435,6 +464,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       reactivateAccount,
       previewValuation,
       recordValuation,
+      recordCorrection,
       addCategory,
       updateCategory,
       deactivateCategory,

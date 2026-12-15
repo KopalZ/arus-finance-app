@@ -94,6 +94,7 @@ function ValuationFormBody({
   }
 
   const blockedByBackdate = Boolean(preview && preview.ok && preview.hasSubsequentEntries);
+  const isZeroDelta = Boolean(preview && preview.ok && preview.amountDelta === 0);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -110,6 +111,12 @@ function ValuationFormBody({
     if (blockedByBackdate) {
       setError(
         "Penyimpanan diblokir karena terdapat transaksi atau penyesuaian setelah tanggal efektif ini."
+      );
+      return;
+    }
+    if (isZeroDelta) {
+      setError(
+        "Nilai valuasi baru sama dengan nilai tercatat saat ini; perubahan nol tidak dapat dicatat."
       );
       return;
     }
@@ -229,6 +236,18 @@ function ValuationFormBody({
         </div>
       ) : null}
 
+      {isZeroDelta && !blockedByBackdate ? (
+        <div className="flex items-start gap-2.5 rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" strokeWidth={1.75} />
+          <div className="space-y-1 leading-relaxed">
+            <p className="font-semibold">Selisih penyesuaian valuasi bernilai nol</p>
+            <p>
+              Nilai investasi baru sama dengan nilai tercatat saat ini. Penyesuaian dengan perubahan Rp0 tidak dapat disimpan.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <div>
         <label htmlFor="val-note" className="block text-xs font-medium text-slate-700 mb-1">
           Catatan <span className="font-normal text-slate-400">(opsional)</span>
@@ -256,7 +275,13 @@ function ValuationFormBody({
         <Button
           type="submit"
           variant="primary"
-          disabled={isSubmitting || !amountCheck.valid || blockedByBackdate || (preview !== null && !preview.ok)}
+          disabled={
+            isSubmitting ||
+            !amountCheck.valid ||
+            blockedByBackdate ||
+            isZeroDelta ||
+            (preview !== null && !preview.ok)
+          }
         >
           {isSubmitting ? "Menyimpan..." : "Simpan penyesuaian"}
         </Button>

@@ -1,7 +1,9 @@
 import type { User } from "@supabase/supabase-js";
+import type { DataProviderMode } from "../config/dataProvider";
 import { DEFAULT_USER_PROFILE } from "../data/mockData";
 
 export type RouteAccessDecision = "loading" | "allow" | "redirect";
+export type RecoveryPageState = "loading" | "expired_or_missing" | "ready";
 
 /**
  * Pure route access evaluator shared by ProtectedRoute, GuestRoute, and tests.
@@ -23,6 +25,66 @@ export function evaluateProtectedAccess(params: {
 }
 
 /**
+ * Evaluates whether /reset-password has an active recovery/auth session or should
+ * display an expired/invalid link state.
+ */
+export function evaluateRecoveryPageState(params: {
+  isLoading: boolean;
+  hasSession: boolean;
+  isPasswordRecovery: boolean;
+  authMode: DataProviderMode;
+  urlError?: string | null;
+}): RecoveryPageState {
+  if (params.urlError) {
+    return "expired_or_missing";
+  }
+
+  if (params.isLoading) {
+    return "loading";
+  }
+
+  if (params.authMode === "mock") {
+    return "ready";
+  }
+
+  return params.hasSession || params.isPasswordRecovery
+    ? "ready"
+    : "expired_or_missing";
+}
+
+/**
+ * Extracts Supabase Auth error description/code from URL hash or query string if present.
+ */
+export function extractAuthUrlError(search: string, hash: string): string | null {
+  const cleanSearch = search.startsWith("?") ? search.slice(1) : search;
+  const cleanHash = hash.startsWith("#") ? hash.slice(1) : hash;
+
+  const searchParams = new URLSearchParams(cleanSearch);
+  const hashParams = new URLSearchParams(cleanHash);
+
+  const errorCode =
+    hashParams.get("error_code") ??
+    searchParams.get("error_code") ??
+    hashParams.get("error") ??
+    searchParams.get("error");
+
+  if (!errorCode) {
+    return null;
+  }
+
+  const normalized = errorCode.toLowerCase();
+  if (normalized.includes("expired") || normalized.includes("access_denied")) {
+    return "Tautan atur ulang kata sandi sudah kedaluwarsa atau tidak valid. Silakan minta tautan baru.";
+  }
+
+  return (
+    hashParams.get("error_description") ??
+    searchParams.get("error_description") ??
+    "Tautan pemulihan tidak valid. Silakan minta tautan reset kata sandi baru."
+  );
+}
+
+/**
  * Maps Supabase Auth error messages into clear Indonesian messages for the UI.
  */
 export function mapAuthErrorMessage(rawMessage: string): string {
@@ -37,6 +99,9 @@ export function mapAuthErrorMessage(rawMessage: string): string {
   if (normalized.includes("user already registered") || normalized.includes("already been registered")) {
     return "Alamat email ini sudah terdaftar. Silakan masuk atau gunakan email lain.";
   }
+  if (normalized.includes("new password should be different")) {
+    return "Kata sandi baru harus berbeda dari kata sandi Anda saat ini.";
+  }
   if (normalized.includes("password should be at least") || normalized.includes("weak_password")) {
     return "Kata sandi minimal 6 karakter dan memenuhi kebijakan keamanan.";
   }
@@ -48,6 +113,13 @@ export function mapAuthErrorMessage(rawMessage: string): string {
   }
   if (normalized.includes("same email") || normalized.includes("different from the old email")) {
     return "Alamat email baru harus berbeda dari email saat ini.";
+  }
+  if (
+    normalized.includes("otp_expired") ||
+    normalized.includes("invalid flow state") ||
+    normalized.includes("expired")
+  ) {
+    return "Tautan atau sesi pemulihan kata sandi sudah kedaluwarsa. Silakan minta tautan baru.";
   }
   if (normalized.includes("email address") && normalized.includes("invalid")) {
     return "Alamat email baru tidak valid.";

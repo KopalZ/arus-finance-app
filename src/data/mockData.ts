@@ -222,7 +222,6 @@ export const INITIAL_MOCK_ADJUSTMENTS: AccountAdjustment[] = [
     note: "Pembaruan nilai pasar reksa dana Oktober 2026",
     createdAt: "2026-10-31T17:00:00Z",
     createdBy: DEFAULT_USER_ID,
-    deletedAt: null,
   },
   {
     id: "adj-202612-01",
@@ -236,7 +235,6 @@ export const INITIAL_MOCK_ADJUSTMENTS: AccountAdjustment[] = [
     note: "Pembaruan nilai pasar reksa dana Desember 2026",
     createdAt: "2026-12-05T17:00:00Z",
     createdBy: DEFAULT_USER_ID,
-    deletedAt: null,
   },
 ];
 

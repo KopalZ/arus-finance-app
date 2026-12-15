@@ -7,6 +7,7 @@ import { DashboardPage } from "../pages/DashboardPage";
 import { LoginPage } from "../pages/LoginPage";
 import { RegisterPage } from "../pages/RegisterPage";
 import { ReportsPage } from "../pages/ReportsPage";
+import { ResetPasswordPage } from "../pages/ResetPasswordPage";
 import { SettingsPage } from "../pages/SettingsPage";
 import { TransactionsPage } from "../pages/TransactionsPage";
 
@@ -27,6 +28,12 @@ export const router = createBrowserRouter([
         element: <RegisterPage />,
       },
     ],
+  },
+  {
+    // Intentionally NOT wrapped in GuestRoute because Supabase recovery links establish
+    // a temporary authenticated session needed by supabase.auth.updateUser({ password }).
+    path: "/reset-password",
+    element: <ResetPasswordPage />,
   },
   {
     element: <ProtectedRoute />,

@@ -96,7 +96,7 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
               {user?.email ?? "Sesi aktif"}
             </p>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-              Kategori &amp; rekening tersambung ke Supabase Cloud. Transaksi &amp; penyesuaian sedang dalam tahap migrasi berikutnya.
+              Seluruh data profil, kategori, rekening, transaksi, &amp; penyesuaian tersinkronisasi dengan Supabase Cloud.
             </p>
           </>
         ) : (

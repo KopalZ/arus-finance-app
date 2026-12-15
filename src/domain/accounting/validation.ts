@@ -1,6 +1,16 @@
-import type { Account, AccountInput, ValuationUpdateInput } from "../../types/account";
+import type {
+  Account,
+  AccountInput,
+  CorrectionAdjustmentInput,
+  ValuationUpdateInput,
+} from "../../types/account";
 import { compareISODates, isValidISODate } from "./date";
-import type { Category, LedgerTransactionInput } from "./types";
+import type {
+  AccountingTransactionType,
+  Category,
+  LedgerTransaction,
+  LedgerTransactionInput,
+} from "./types";
 
 /**
  * Maximum monetary value representable with exact 2-decimal-place arithmetic
@@ -144,8 +154,14 @@ export interface TransactionValidationContext {
   userId?: string;
   accounts?: Account[];
   categories?: Category[];
+  /** Existing accountId on an active edit flow so historical references to inactive accounts stay intact (OD-5.1-07). */
+  preservedAccountId?: string | null;
+  /** Existing destinationAccountId on an active edit flow so historical transfer destinations stay intact (OD-5.1-07). */
+  preservedDestinationAccountId?: string | null;
   /** Existing categoryId on an edit flow so historical references to inactive categories stay intact. */
   preservedCategoryId?: string | null;
+  /** Existing transactionType paired with preservedCategoryId so type changes re-check active category rules. */
+  preservedTransactionType?: AccountingTransactionType | null;
 }
 
 export function validateLedgerTransactionInput(
@@ -180,7 +196,13 @@ export function validateLedgerTransactionInput(
 
   if (accountMap && input.accountId) {
     const sourceAccount = accountMap.get(input.accountId);
-    if (!sourceAccount || !sourceAccount.isActive) {
+    const isPreservedSourceAccount =
+      Boolean(sourceAccount) &&
+      context.preservedAccountId !== undefined &&
+      context.preservedAccountId !== null &&
+      sourceAccount?.id === context.preservedAccountId;
+
+    if (!sourceAccount || (!sourceAccount.isActive && !isPreservedSourceAccount)) {
       errors.push("Rekening sumber tidak ditemukan atau sudah tidak aktif.");
     } else if (context.userId && sourceAccount.userId !== context.userId) {
       errors.push("Rekening sumber tidak dimiliki oleh pengguna ini.");
@@ -194,7 +216,13 @@ export function validateLedgerTransactionInput(
       errors.push("Rekening sumber dan rekening tujuan transfer harus berbeda.");
     } else if (accountMap) {
       const destAccount = accountMap.get(input.destinationAccountId);
-      if (!destAccount || !destAccount.isActive) {
+      const isPreservedDestAccount =
+        Boolean(destAccount) &&
+        context.preservedDestinationAccountId !== undefined &&
+        context.preservedDestinationAccountId !== null &&
+        destAccount?.id === context.preservedDestinationAccountId;
+
+      if (!destAccount || (!destAccount.isActive && !isPreservedDestAccount)) {
         errors.push("Rekening tujuan tidak ditemukan atau sudah tidak aktif.");
       } else if (context.userId && destAccount.userId !== context.userId) {
         errors.push("Rekening tujuan tidak dimiliki oleh pengguna ini.");
@@ -213,8 +241,12 @@ export function validateLedgerTransactionInput(
       errors.push("Kategori wajib dipilih untuk transaksi pemasukan atau pengeluaran.");
     } else if (categoryMap) {
       const category = categoryMap.get(input.categoryId);
+      const isSameTransactionType =
+        !context.preservedTransactionType ||
+        context.preservedTransactionType === input.transactionType;
       const isPreservedHistoricalCategory =
         Boolean(category) &&
+        isSameTransactionType &&
         context.preservedCategoryId !== undefined &&
         context.preservedCategoryId !== null &&
         category?.id === context.preservedCategoryId;
@@ -228,6 +260,93 @@ export function validateLedgerTransactionInput(
         if (category.categoryType !== input.transactionType) {
           errors.push("Tipe kategori tidak sesuai dengan tipe transaksi.");
         }
+      }
+    }
+  }
+
+  return errors.length === 0 ? { valid: true } : { valid: false, errors };
+}
+
+/**
+ * Validates restore invariants matching Branch 3 of `transactions_before_insert_or_update()`:
+ * - Source account, destination account (TRANSFER), and category (INCOME/EXPENSE) must be active.
+ * - transactionDate must not precede openingBalanceDate for any involved account with a known baseline (TR-5.1-03).
+ */
+export function validateTransactionRestore(
+  tx: LedgerTransaction,
+  context: {
+    userId?: string;
+    accounts?: readonly Account[];
+    categories?: readonly Category[];
+  } = {}
+): ValidationSummary {
+  const errors: string[] = [];
+
+  if (context.accounts) {
+    const accountMap = new Map(context.accounts.map((acc) => [acc.id, acc]));
+    const sourceAccount = accountMap.get(tx.accountId);
+
+    if (!sourceAccount) {
+      errors.push("Rekening tidak ditemukan.");
+    } else {
+      if (context.userId && sourceAccount.userId !== context.userId) {
+        errors.push("Rekening tidak dimiliki oleh pengguna ini.");
+      }
+      if (!sourceAccount.isActive) {
+        errors.push("Transaksi tidak dapat dipulihkan karena rekening masih nonaktif.");
+      }
+      if (
+        sourceAccount.openingBalance !== null &&
+        sourceAccount.openingBalanceDate !== null &&
+        compareISODates(tx.transactionDate, sourceAccount.openingBalanceDate) < 0
+      ) {
+        errors.push(
+          "Transaksi sebelum tanggal saldo awal rekening tidak dapat dipulihkan ke ledger aktif."
+        );
+      }
+    }
+
+    if (tx.transactionType === "TRANSFER" && tx.destinationAccountId) {
+      const destAccount = accountMap.get(tx.destinationAccountId);
+      if (!destAccount) {
+        errors.push("Rekening tujuan tidak ditemukan.");
+      } else {
+        if (context.userId && destAccount.userId !== context.userId) {
+          errors.push("Rekening tujuan tidak dimiliki oleh pengguna ini.");
+        }
+        if (!destAccount.isActive) {
+          errors.push(
+            "Transaksi tidak dapat dipulihkan karena rekening tujuan masih nonaktif."
+          );
+        }
+        if (
+          destAccount.openingBalance !== null &&
+          destAccount.openingBalanceDate !== null &&
+          compareISODates(tx.transactionDate, destAccount.openingBalanceDate) < 0
+        ) {
+          errors.push(
+            "Transaksi sebelum tanggal saldo awal rekening tujuan tidak dapat dipulihkan ke ledger aktif."
+          );
+        }
+      }
+    }
+  }
+
+  if (tx.transactionType !== "TRANSFER" && context.categories && tx.categoryId) {
+    const categoryMap = new Map(context.categories.map((cat) => [cat.id, cat]));
+    const category = categoryMap.get(tx.categoryId);
+
+    if (!category) {
+      errors.push("Kategori tidak ditemukan.");
+    } else {
+      if (context.userId && category.userId !== context.userId) {
+        errors.push("Kategori tidak dimiliki oleh pengguna ini.");
+      }
+      if (category.categoryType !== tx.transactionType) {
+        errors.push("Kategori tidak sesuai jenis transaksi.");
+      }
+      if (!category.isActive) {
+        errors.push("Transaksi tidak dapat dipulihkan karena kategori masih nonaktif.");
       }
     }
   }
@@ -268,6 +387,62 @@ export function validateValuationUpdateInput(
     compareISODates(input.effectiveDate, account.openingBalanceDate) < 0
   ) {
     errors.push("Tanggal efektif valuasi tidak boleh lebih awal dari tanggal saldo awal rekening.");
+  }
+
+  return errors.length === 0 ? { valid: true } : { valid: false, errors };
+}
+
+/**
+ * Validates CORRECTION adjustment rules (OD-5.1-03 & TR-5.2-01):
+ * - Allowed across all active V1 asset account types when opening balance is known.
+ * - amountDelta must be non-zero with at most 2 decimals (positive or negative).
+ * - effectiveDate >= openingBalanceDate.
+ * - note is required and non-blank.
+ */
+export function validateCorrectionAdjustmentInput(
+  input: CorrectionAdjustmentInput,
+  account: Account | undefined
+): ValidationSummary {
+  const errors: string[] = [];
+
+  if (!account || !account.isActive) {
+    errors.push("Rekening tidak ditemukan atau tidak aktif.");
+    return { valid: false, errors };
+  }
+
+  if (account.openingBalance === null || account.openingBalanceDate === null) {
+    errors.push(
+      "Koreksi saldo hanya dapat dicatat pada rekening yang sudah memiliki saldo awal diketahui."
+    );
+  }
+
+  if (
+    typeof input.amountDelta !== "number" ||
+    !Number.isFinite(input.amountDelta) ||
+    input.amountDelta === 0
+  ) {
+    errors.push("Nominal selisih koreksi tidak boleh nol.");
+  } else {
+    const absCheck = validateMonetaryAmount(Math.abs(input.amountDelta), {
+      allowZero: false,
+      maxDecimals: 2,
+    });
+    if (!absCheck.valid) {
+      errors.push(`Selisih koreksi: ${absCheck.error}`);
+    }
+  }
+
+  if (!isValidISODate(input.effectiveDate)) {
+    errors.push("Tanggal efektif koreksi harus menggunakan format YYYY-MM-DD yang valid.");
+  } else if (
+    account.openingBalanceDate &&
+    compareISODates(input.effectiveDate, account.openingBalanceDate) < 0
+  ) {
+    errors.push("Tanggal efektif koreksi tidak boleh lebih awal dari tanggal saldo awal rekening.");
+  }
+
+  if (!input.note || !input.note.trim()) {
+    errors.push("Catatan wajib diisi untuk penyesuaian bertipe CORRECTION.");
   }
 
   return errors.length === 0 ? { valid: true } : { valid: false, errors };

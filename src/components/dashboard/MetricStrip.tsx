@@ -31,7 +31,7 @@ export function MetricStrip({ summary, monthKey }: MetricStripProps) {
               <Wallet className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
             )}
           </div>
-          <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+          <p className="mt-2.5 text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 tabular-nums break-words">
             {formatIDR(summary.totalKnownAssets)}
           </p>
           <p className="mt-1 text-xs text-slate-500">
@@ -46,7 +46,7 @@ export function MetricStrip({ summary, monthKey }: MetricStripProps) {
             <span>Pemasukan bulanan</span>
             <ArrowDownLeft className="h-4 w-4 text-emerald-600" strokeWidth={1.75} />
           </div>
-          <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+          <p className="mt-2.5 text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 tabular-nums break-words">
             {formatIDR(summary.monthlyIncome)}
           </p>
           <p className="mt-1 text-xs text-slate-500">{monthLabel}</p>
@@ -57,7 +57,7 @@ export function MetricStrip({ summary, monthKey }: MetricStripProps) {
             <span>Pengeluaran bulanan</span>
             <ArrowUpRight className="h-4 w-4 text-red-600" strokeWidth={1.75} />
           </div>
-          <p className="mt-2.5 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">
+          <p className="mt-2.5 text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 tabular-nums break-words">
             {formatIDR(summary.monthlyExpenses)}
           </p>
           <p className="mt-1 text-xs text-slate-500">{monthLabel} · tanpa transfer</p>
@@ -73,7 +73,7 @@ export function MetricStrip({ summary, monthKey }: MetricStripProps) {
             )}
           </div>
           <p
-            className={`mt-2.5 text-2xl font-semibold tracking-tight tabular-nums ${
+            className={`mt-2.5 text-xl sm:text-2xl font-semibold tracking-tight tabular-nums break-words ${
               cashFlowPositive ? "text-emerald-700" : "text-red-600"
             }`}
           >

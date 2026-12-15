@@ -7,6 +7,7 @@ import {
   extractMonthKey,
   isActiveTransaction,
   validateLedgerTransactionInput,
+  validateTransactionRestore,
 } from "../domain/accounting";
 import type { TransactionValidationContext } from "../domain/accounting";
 import type { Account } from "../types/account";
@@ -123,7 +124,12 @@ export class MockTransactionService implements ITransactionService {
       userId: context.userId ?? existing.userId,
       accounts: context.accounts,
       categories: context.categories,
+      preservedAccountId: context.preservedAccountId ?? existing.accountId,
+      preservedDestinationAccountId:
+        context.preservedDestinationAccountId ?? existing.destinationAccountId,
       preservedCategoryId: context.preservedCategoryId ?? existing.categoryId,
+      preservedTransactionType:
+        context.preservedTransactionType ?? existing.transactionType,
     });
     if (!validation.valid) {
       throw new Error(validation.errors.join(" "));
@@ -190,38 +196,13 @@ export class MockTransactionService implements ITransactionService {
       return { ...existing };
     }
 
-    const inputToValidate: LedgerTransactionInput =
-      existing.transactionType === "TRANSFER"
-        ? {
-            transactionType: "TRANSFER",
-            amount: existing.amount,
-            transactionDate: existing.transactionDate,
-            description: existing.description,
-            accountId: existing.accountId,
-            destinationAccountId: existing.destinationAccountId ?? "",
-            categoryId: null,
-            paymentMethod: existing.paymentMethod,
-            notes: existing.notes,
-          }
-        : {
-            transactionType: existing.transactionType,
-            amount: existing.amount,
-            transactionDate: existing.transactionDate,
-            description: existing.description,
-            accountId: existing.accountId,
-            destinationAccountId: null,
-            categoryId: existing.categoryId ?? "",
-            paymentMethod: existing.paymentMethod,
-            notes: existing.notes,
-          };
-
-    const validation = validateLedgerTransactionInput(inputToValidate, {
+    const restoreCheck = validateTransactionRestore(existing, {
       userId: context.userId ?? existing.userId,
       accounts: context.accounts,
       categories: context.categories,
     });
-    if (!validation.valid) {
-      throw new Error(`Tidak dapat memulihkan transaksi: ${validation.errors.join(" ")}`);
+    if (!restoreCheck.valid) {
+      throw new Error(restoreCheck.errors.join(" "));
     }
 
     const restored: LedgerTransaction = {

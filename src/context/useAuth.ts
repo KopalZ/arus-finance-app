@@ -22,18 +22,31 @@ export interface UpdateEmailResult {
   message?: string;
 }
 
+export interface PasswordResetRequestResult {
+  error: string | null;
+  message?: string;
+}
+
+export interface UpdatePasswordResult {
+  error: string | null;
+  message?: string;
+}
+
 export interface AuthContextValue {
   session: Session | null;
   user: User | null;
   profileName: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  isPasswordRecovery: boolean;
   authMode: DataProviderMode;
   signIn: (email: string, password: string) => Promise<SignInResult>;
   signUp: (fullName: string, email: string, password: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
   updateProfileName: (fullName: string) => Promise<UpdateProfileNameResult>;
   updateEmail: (newEmail: string) => Promise<UpdateEmailResult>;
+  requestPasswordReset: (email: string) => Promise<PasswordResetRequestResult>;
+  updatePassword: (newPassword: string) => Promise<UpdatePasswordResult>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

@@ -6,8 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import { GuestRoute, ProtectedRoute } from "../../components/auth/ProtectedRoute";
 import { resolveDataProviderMode } from "../../config/dataProvider";
 import { INITIAL_MOCK_ACCOUNTS, INITIAL_MOCK_CATEGORIES, INITIAL_MOCK_TRANSACTIONS } from "../../data/mockData";
+import { ResetPasswordPage } from "../../pages/ResetPasswordPage";
 import {
   evaluateProtectedAccess,
+  evaluateRecoveryPageState,
+  extractAuthUrlError,
   mapAuthErrorMessage,
   resolveDisplayUserName,
 } from "../authHelpers";
@@ -43,12 +46,15 @@ function createAuthContextValue(
     profileName: null,
     isLoading: false,
     isAuthenticated: Boolean(user),
+    isPasswordRecovery: false,
     authMode: "supabase",
     signIn: vi.fn(async () => ({ error: null })),
     signUp: vi.fn(async () => ({ error: null, needsEmailConfirmation: false })),
     signOut: vi.fn(async () => {}),
     updateProfileName: vi.fn(async () => ({ error: null })),
     updateEmail: vi.fn(async () => ({ error: null })),
+    requestPasswordReset: vi.fn(async () => ({ error: null, infoMessage: null })),
+    updatePassword: vi.fn(async () => ({ error: null })),
     ...overrides,
   };
 }
@@ -86,7 +92,11 @@ function renderWithRouter(
               path: "/app/dashboard",
               element: createElement("div", null, "HALAMAN_DASHBOARD_RAHASIA"),
             })
-          )
+          ),
+          createElement(Route, {
+            path: "/reset-password",
+            element: createElement(ResetPasswordPage),
+          })
         )
       )
     )
@@ -238,5 +248,111 @@ describe("Multi-User Session Isolation Helpers", () => {
         user: createFakeAuthUser({ email: "tanpa.nama@contoh.id", user_metadata: {} }),
       })
     ).toBe("tanpa.nama");
+  });
+});
+
+describe("Password Reset & Recovery Flow (Stage 11)", () => {
+  it("evaluates recovery page state across loading, URL errors, supabase sessions, and mock mode", () => {
+    expect(
+      evaluateRecoveryPageState({
+        isLoading: true,
+        hasSession: false,
+        isPasswordRecovery: false,
+        authMode: "supabase",
+        urlError: null,
+      })
+    ).toBe("loading");
+
+    expect(
+      evaluateRecoveryPageState({
+        isLoading: false,
+        hasSession: true,
+        isPasswordRecovery: true,
+        authMode: "supabase",
+        urlError: "Email link is invalid or has expired",
+      })
+    ).toBe("expired_or_missing");
+
+    expect(
+      evaluateRecoveryPageState({
+        isLoading: false,
+        hasSession: false,
+        isPasswordRecovery: false,
+        authMode: "supabase",
+        urlError: null,
+      })
+    ).toBe("expired_or_missing");
+
+    expect(
+      evaluateRecoveryPageState({
+        isLoading: false,
+        hasSession: true,
+        isPasswordRecovery: true,
+        authMode: "supabase",
+        urlError: null,
+      })
+    ).toBe("ready");
+
+    expect(
+      evaluateRecoveryPageState({
+        isLoading: false,
+        hasSession: false,
+        isPasswordRecovery: false,
+        authMode: "mock",
+        urlError: null,
+      })
+    ).toBe("ready");
+  });
+
+  it("extracts recovery error descriptions from search and hash parameters cleanly", () => {
+    expect(extractAuthUrlError("", "")).toBeNull();
+    expect(
+      extractAuthUrlError(
+        "",
+        "#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired"
+      )
+    ).toBe("Tautan atur ulang kata sandi sudah kedaluwarsa atau tidak valid. Silakan minta tautan baru.");
+    expect(
+      extractAuthUrlError("?error=server_error&error_description=Temporary+failure", "")
+    ).toBe("Temporary failure");
+  });
+
+  it("maps password-recovery and expired-link errors to Indonesian messages", () => {
+    expect(mapAuthErrorMessage("New password should be different from the old password.")).toBe(
+      "Kata sandi baru harus berbeda dari kata sandi Anda saat ini."
+    );
+    expect(mapAuthErrorMessage("otp_expired")).toContain("kedaluwarsa");
+    expect(mapAuthErrorMessage("Password should be at least 6 characters.")).toContain("minimal 6 karakter");
+  });
+
+  it("renders ResetPasswordPage with recovery form when recovery session is active and expired state when missing", () => {
+    const authUser = createFakeAuthUser();
+    const readyMarkup = renderWithRouter(
+      "/reset-password",
+      createAuthContextValue({
+        isAuthenticated: true,
+        isLoading: false,
+        isPasswordRecovery: true,
+        authMode: "supabase",
+        user: authUser,
+      })
+    );
+    expect(readyMarkup).toContain("Buat kata sandi baru");
+    expect(readyMarkup).toContain("Simpan kata sandi baru");
+    expect(readyMarkup).not.toContain("HALAMAN_LOGIN");
+    expect(readyMarkup).not.toContain("HALAMAN_DASHBOARD_RAHASIA");
+
+    const expiredMarkup = renderWithRouter(
+      "/reset-password",
+      createAuthContextValue({
+        isAuthenticated: false,
+        isLoading: false,
+        isPasswordRecovery: false,
+        authMode: "supabase",
+        user: null,
+      })
+    );
+    expect(expiredMarkup).toContain("Tautan reset tidak valid");
+    expect(expiredMarkup).toContain("Kembali ke halaman masuk");
   });
 });

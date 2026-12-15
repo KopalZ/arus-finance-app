@@ -9,9 +9,11 @@ import { buildMockAuthUser, mapAuthErrorMessage } from "./authHelpers";
 import { AuthContext } from "./useAuth";
 import type {
   AuthContextValue,
+  PasswordResetRequestResult,
   SignInResult,
   SignUpResult,
   UpdateEmailResult,
+  UpdatePasswordResult,
   UpdateProfileNameResult,
 } from "./useAuth";
 
@@ -28,6 +30,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authMode === "mock" ? DEFAULT_USER_PROFILE.fullName : null
   );
   const [isLoading, setIsLoading] = useState<boolean>(authMode === "supabase");
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return (
+      window.location.hash.includes("type=recovery") ||
+      window.location.search.includes("type=recovery")
+    );
+  });
 
   const user: User | null = authMode === "supabase" ? session?.user ?? null : mockUser;
   const isAuthenticated = Boolean(user);
@@ -43,9 +52,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, nextSession) => {
+    } = client.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
       setSession(nextSession);
+      if (event === "PASSWORD_RECOVERY") {
+        setIsPasswordRecovery(true);
+      } else if (event === "SIGNED_OUT") {
+        setIsPasswordRecovery(false);
+      }
       if (!nextSession?.user) {
         setProfileName(null);
       }
@@ -224,6 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setSession(null);
       setProfileName(null);
+      setIsPasswordRecovery(false);
     }
   }, [authMode]);
 
@@ -315,6 +330,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [authMode, profileName, user]
   );
 
+  const requestPasswordReset = useCallback(
+    async (email: string): Promise<PasswordResetRequestResult> => {
+      const trimmedEmail = email.trim();
+      if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+        return { error: "Masukkan alamat email yang valid." };
+      }
+
+      if (authMode === "mock") {
+        return {
+          error: null,
+          message:
+            "Simulasi lokal: permintaan reset kata sandi dicatat. Anda dapat menguji halaman /reset-password secara langsung.",
+        };
+      }
+
+      const client = getSupabaseClient();
+      const redirectTo =
+        typeof window !== "undefined" ? `${window.location.origin}/reset-password` : undefined;
+
+      const { error } = await client.auth.resetPasswordForEmail(trimmedEmail, {
+        redirectTo,
+      });
+
+      if (error) {
+        return { error: mapAuthErrorMessage(error.message) };
+      }
+
+      return {
+        error: null,
+        message:
+          "Jika alamat email terdaftar, tautan untuk mengatur ulang kata sandi telah dikirim. Silakan cek kotak masuk atau folder spam Anda.",
+      };
+    },
+    [authMode]
+  );
+
+  const updatePassword = useCallback(
+    async (newPassword: string): Promise<UpdatePasswordResult> => {
+      if (newPassword.length < 6) {
+        return { error: "Kata sandi baru minimal 6 karakter." };
+      }
+
+      if (authMode === "mock") {
+        setIsPasswordRecovery(false);
+        return {
+          error: null,
+          message: "Simulasi lokal: kata sandi berhasil diperbarui.",
+        };
+      }
+
+      if (!session && !user) {
+        return {
+          error:
+            "Sesi pemulihan tidak ditemukan atau tautan sudah kedaluwarsa. Silakan minta tautan reset baru.",
+        };
+      }
+
+      const client = getSupabaseClient();
+      const { error } = await client.auth.updateUser({ password: newPassword });
+
+      if (error) {
+        return { error: mapAuthErrorMessage(error.message) };
+      }
+
+      setIsPasswordRecovery(false);
+      return {
+        error: null,
+        message: "Kata sandi Anda berhasil diperbarui.",
+      };
+    },
+    [authMode, session, user]
+  );
+
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
@@ -322,12 +410,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profileName,
       isLoading,
       isAuthenticated,
+      isPasswordRecovery,
       authMode,
       signIn,
       signUp,
       signOut,
       updateProfileName,
       updateEmail,
+      requestPasswordReset,
+      updatePassword,
     }),
     [
       session,
@@ -335,12 +426,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profileName,
       isLoading,
       isAuthenticated,
+      isPasswordRecovery,
       authMode,
       signIn,
       signUp,
       signOut,
       updateProfileName,
       updateEmail,
+      requestPasswordReset,
+      updatePassword,
     ]
   );
 

@@ -42,10 +42,6 @@ export function isActiveTransaction(tx: LedgerTransaction): boolean {
   return tx.deletedAt === null;
 }
 
-export function isActiveAdjustment(adj: AccountAdjustment): boolean {
-  return adj.deletedAt === null;
-}
-
 export function isActiveAccount(account: Account): boolean {
   return account.isActive;
 }
@@ -109,7 +105,6 @@ export function computeAccountBalance(
   }
 
   for (const adj of adjustments) {
-    if (!isActiveAdjustment(adj)) continue;
     if (adj.accountId !== account.id) continue;
     if (compareISODates(adj.effectiveDate, openingDate) < 0) continue;
     if (asOfDate && compareISODates(adj.effectiveDate, asOfDate) > 0) continue;
@@ -205,7 +200,6 @@ export function computeValuationAdjustment(
     ) ||
     adjustments.some(
       (adj) =>
-        isActiveAdjustment(adj) &&
         adj.accountId === account.id &&
         compareISODates(adj.effectiveDate, input.effectiveDate) > 0
     );

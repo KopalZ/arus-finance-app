@@ -2,7 +2,6 @@ import { ArrowLeftRight, TrendingUp } from "lucide-react";
 import { useAppState } from "../../context/useAppState";
 import {
   computeAccountBalance,
-  isActiveAdjustment,
   isActiveTransaction,
 } from "../../domain/accounting";
 import type { Account } from "../../types/account";
@@ -37,7 +36,7 @@ export function InvestmentHistoryModal({
   const balanceView = computeAccountBalance(account, transactions, adjustments);
 
   const accountAdjustments = adjustments
-    .filter((adj) => isActiveAdjustment(adj) && adj.accountId === account.id)
+    .filter((adj) => adj.accountId === account.id)
     .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate));
 
   const accountTransfers = transactions

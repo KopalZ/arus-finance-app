@@ -5,6 +5,7 @@ import type {
   Account,
   AccountAdjustment,
   AccountInput,
+  CorrectionAdjustmentInput,
   ValuationUpdateInput,
 } from "../types/account";
 import type { EmailConnectionSummary } from "../types/integration";
@@ -36,6 +37,7 @@ export interface AppStateContextValue {
   reactivateAccount: (id: string) => Promise<Account>;
   previewValuation: (input: ValuationUpdateInput) => Promise<ValuationCalculationResult>;
   recordValuation: (input: ValuationUpdateInput) => Promise<ValuationRecordResult>;
+  recordCorrection: (input: CorrectionAdjustmentInput) => Promise<AccountAdjustment>;
   addCategory: (name: string, categoryType: CategoryType) => Promise<Category>;
   updateCategory: (id: string, name: string) => Promise<Category>;
   deactivateCategory: (id: string) => Promise<Category>;

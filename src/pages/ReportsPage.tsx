@@ -156,12 +156,12 @@ export function ReportsPage() {
           Tinjau arus kas, alokasi kategori pengeluaran, dan ekspor catatan transaksi aktif.
         </p>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:flex-row sm:items-center">
           <select
             aria-label="Pilih periode laporan"
             value={selectedPeriod}
             onChange={(e) => setSelectedPeriod(e.target.value)}
-            className="h-9 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
+            className="h-9 w-full sm:w-auto rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-1 focus:ring-slate-900"
           >
             <option value="all">Seluruh bulan tercatat</option>
             {availableMonths.map((monthKey) => (
@@ -176,6 +176,7 @@ export function ReportsPage() {
             size="md"
             onClick={handleExportCsv}
             disabled={activeScopedTransactions.length === 0}
+            className="w-full sm:w-auto"
           >
             <Download className="h-4 w-4" strokeWidth={1.75} />
             Ekspor CSV
@@ -188,20 +189,20 @@ export function ReportsPage() {
         <div className="grid grid-cols-1 divide-y divide-slate-200 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4 lg:divide-x">
           <div className="min-w-0 p-4 sm:p-5 sm:border-b sm:border-r lg:border-b-0 lg:border-r-0 border-slate-200">
             <p className="text-xs font-medium text-slate-500">Pemasukan ({periodLabel})</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums break-words">
               {formatIDR(periodTotals.income)}
             </p>
           </div>
           <div className="min-w-0 p-4 sm:p-5 sm:border-b lg:border-b-0 border-slate-200">
             <p className="text-xs font-medium text-slate-500">Pengeluaran ({periodLabel})</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums break-words">
               {formatIDR(periodTotals.expenses)}
             </p>
           </div>
           <div className="min-w-0 p-4 sm:p-5 sm:border-r lg:border-r-0 border-slate-200">
             <p className="text-xs font-medium text-slate-500">Arus kas bersih ({periodLabel})</p>
             <p
-              className={`mt-2 text-2xl font-semibold tabular-nums ${
+              className={`mt-2 text-xl sm:text-2xl font-semibold tabular-nums break-words ${
                 periodTotals.netCashFlow >= 0 ? "text-emerald-700" : "text-red-600"
               }`}
             >
@@ -210,7 +211,7 @@ export function ReportsPage() {
           </div>
           <div className="min-w-0 p-4 sm:p-5">
             <p className="text-xs font-medium text-slate-500">Rasio tabungan</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums">
               {periodTotals.savingsRate !== null ? `${periodTotals.savingsRate}%` : "—"}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">

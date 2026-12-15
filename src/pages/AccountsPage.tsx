@@ -155,7 +155,7 @@ export function AccountsPage() {
                 <Wallet className="h-4 w-4 text-slate-400" strokeWidth={1.75} />
               )}
             </div>
-            <p className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums break-words">
               {formatIDR(assetSummary.totalKnownAssets)}
             </p>
             <p className="mt-1 text-xs text-slate-500">
@@ -167,7 +167,7 @@ export function AccountsPage() {
 
           <div className="min-w-0 p-4 sm:p-5 sm:border-b lg:border-b-0 border-slate-200">
             <p className="text-xs font-medium text-slate-500">Akun aktif</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-slate-900 tabular-nums">
               {activeAccountCount}
             </p>
             <p className="mt-1 text-xs text-slate-500">Dapat dipilih untuk transaksi baru</p>
@@ -175,7 +175,7 @@ export function AccountsPage() {
 
           <div className="min-w-0 p-4 sm:p-5 sm:border-r lg:border-r-0 border-slate-200">
             <p className="text-xs font-medium text-slate-500">Saldo diketahui</p>
-            <p className="mt-2 text-2xl font-semibold text-emerald-700 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-emerald-700 tabular-nums">
               {assetSummary.knownAccountCount}
             </p>
             <p className="mt-1 text-xs text-slate-500">Akun aktif dengan saldo awal teratur</p>
@@ -183,7 +183,7 @@ export function AccountsPage() {
 
           <div className="min-w-0 p-4 sm:p-5">
             <p className="text-xs font-medium text-slate-500">Saldo belum diatur</p>
-            <p className="mt-2 text-2xl font-semibold text-amber-700 tabular-nums">
+            <p className="mt-2 text-xl sm:text-2xl font-semibold text-amber-700 tabular-nums">
               {assetSummary.unknownAccountCount}
             </p>
             <p className="mt-1 text-xs text-slate-500">Tidak diasumsikan sebagai Rp0</p>

@@ -19,14 +19,25 @@ export function ConfirmDeleteDialog({
 }: ConfirmDeleteDialogProps) {
   const [reason, setReason] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleClose = () => {
+    setDeleteError(null);
+    onClose();
+  };
 
   const handleConfirm = async () => {
     if (!transaction) return;
+    setDeleteError(null);
     setIsDeleting(true);
     try {
       await onConfirm(transaction.id, reason.trim() || undefined);
       setReason("");
       onClose();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : "Gagal menghapus transaksi."
+      );
     } finally {
       setIsDeleting(false);
     }
@@ -35,7 +46,7 @@ export function ConfirmDeleteDialog({
   return (
     <Modal
       open={Boolean(transaction)}
-      onClose={onClose}
+      onClose={handleClose}
       title="Hapus transaksi (Soft delete)"
       maxWidthClass="max-w-md"
     >
@@ -86,8 +97,14 @@ export function ConfirmDeleteDialog({
             />
           </div>
 
+          {deleteError ? (
+            <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+              {deleteError}
+            </div>
+          ) : null}
+
           <div className="flex items-center justify-end gap-2 pt-1">
-            <Button variant="secondary" onClick={onClose} disabled={isDeleting}>
+            <Button variant="secondary" onClick={handleClose} disabled={isDeleting}>
               Batal
             </Button>
             <Button

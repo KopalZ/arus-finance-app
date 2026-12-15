@@ -258,7 +258,6 @@ describe("Accounting Acceptance Tests", () => {
       note: "Kenaikan NAV minggu 1",
       createdAt: "2026-12-05T10:00:00Z",
       createdBy: USER_ID,
-      deletedAt: null,
     };
 
     const summaryAfter1 = computeAccountingFinancialSummary(
@@ -319,7 +318,6 @@ describe("Accounting Acceptance Tests", () => {
       note: null,
       createdAt: "2026-12-05T10:00:00Z",
       createdBy: USER_ID,
-      deletedAt: null,
     };
 
     const dropCalc = computeValuationAdjustment(bibit, [], [adjGain], {

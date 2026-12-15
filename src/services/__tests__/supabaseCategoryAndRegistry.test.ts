@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createServiceRegistry } from "../index";
 import { SupabaseProfileService } from "../profileService";
 import { SupabaseAccountService } from "../supabase/supabaseAccountService";
+import { SupabaseAccountAdjustmentService } from "../supabase/supabaseAdjustmentService";
+import { SupabaseTransactionService } from "../supabase/supabaseTransactionService";
 import {
   mapCategoryRowToDomain,
   mapCategoryToActivePayload,
@@ -274,12 +276,8 @@ describe("Service Registry Mode Isolation (src/services/index.ts)", () => {
     const supabaseRegistry = createServiceRegistry("supabase");
     expect(supabaseRegistry.categoryService).toBeInstanceOf(SupabaseCategoryService);
     expect(supabaseRegistry.accountService).toBeInstanceOf(SupabaseAccountService);
-    expect(await supabaseRegistry.transactionService.list({ includeDeleted: true })).toEqual([]);
-    expect(await supabaseRegistry.adjustmentService.list({ includeDeleted: true })).toEqual([]);
-
-    // Resetting empty transitional services must also keep them empty
-    await supabaseRegistry.transactionService.reset();
-    await supabaseRegistry.adjustmentService.reset();
-    expect(await supabaseRegistry.transactionService.list({ includeDeleted: true })).toEqual([]);
+    expect(supabaseRegistry.transactionService).toBeInstanceOf(SupabaseTransactionService);
+    expect(supabaseRegistry.adjustmentService).toBeInstanceOf(SupabaseAccountAdjustmentService);
+    expect(await supabaseRegistry.adjustmentService.reset()).toEqual([]);
   });
 });

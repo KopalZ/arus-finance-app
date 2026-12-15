@@ -1,12 +1,14 @@
 import { DEFAULT_USER_ID, INITIAL_MOCK_ADJUSTMENTS } from "../data/mockData";
 import {
   computeValuationAdjustment,
+  validateCorrectionAdjustmentInput,
   validateValuationUpdateInput,
 } from "../domain/accounting";
 import type { ValuationCalculationResult } from "../domain/accounting";
 import type {
   Account,
   AccountAdjustment,
+  CorrectionAdjustmentInput,
   ValuationUpdateInput,
 } from "../types/account";
 import type { LedgerTransaction } from "../types/transaction";
@@ -16,28 +18,31 @@ export interface ValuationRecordResult {
   hasSubsequentEntries: boolean;
 }
 
+export interface AdjustmentPreviewContext {
+  account: Account | undefined;
+  transactions: readonly LedgerTransaction[];
+  adjustments?: readonly AccountAdjustment[];
+}
+
 export interface IAccountAdjustmentService {
-  list(options?: { accountId?: string; includeDeleted?: boolean }): Promise<AccountAdjustment[]>;
+  list(options?: { accountId?: string }): Promise<AccountAdjustment[]>;
   previewValuation(
     input: ValuationUpdateInput,
-    context: {
-      account: Account | undefined;
-      transactions: readonly LedgerTransaction[];
-    }
+    context: AdjustmentPreviewContext
   ): Promise<ValuationCalculationResult>;
   recordValuation(
     input: ValuationUpdateInput,
-    context: {
-      account: Account | undefined;
-      transactions: readonly LedgerTransaction[];
-    }
+    context?: AdjustmentPreviewContext
   ): Promise<ValuationRecordResult>;
-  softDelete(id: string): Promise<AccountAdjustment>;
+  recordCorrection(
+    input: CorrectionAdjustmentInput,
+    context?: { account?: Account }
+  ): Promise<AccountAdjustment>;
   reset(): Promise<AccountAdjustment[]>;
 }
 
 /**
- * In-memory async mock implementation of IAccountAdjustmentService.
+ * In-memory async mock implementation of IAccountAdjustmentService (append-only per OD-5.1-04).
  * Uses pure accounting validation and delta calculation without duplicating formulas.
  */
 export class MockAccountAdjustmentService implements IAccountAdjustmentService {
@@ -49,26 +54,15 @@ export class MockAccountAdjustmentService implements IAccountAdjustmentService {
     this.items = this.seedItems.map((item) => ({ ...item }));
   }
 
-  async list(options?: {
-    accountId?: string;
-    includeDeleted?: boolean;
-  }): Promise<AccountAdjustment[]> {
-    const includeDeleted = options?.includeDeleted ?? false;
+  async list(options?: { accountId?: string }): Promise<AccountAdjustment[]> {
     return this.items
-      .filter((adj) => {
-        if (!includeDeleted && adj.deletedAt !== null) return false;
-        if (options?.accountId && adj.accountId !== options.accountId) return false;
-        return true;
-      })
+      .filter((adj) => (options?.accountId ? adj.accountId === options.accountId : true))
       .map((adj) => ({ ...adj }));
   }
 
   async previewValuation(
     input: ValuationUpdateInput,
-    context: {
-      account: Account | undefined;
-      transactions: readonly LedgerTransaction[];
-    }
+    context: AdjustmentPreviewContext
   ): Promise<ValuationCalculationResult> {
     const validation = validateValuationUpdateInput(input, context.account);
     if (!validation.valid || !context.account) {
@@ -78,32 +72,39 @@ export class MockAccountAdjustmentService implements IAccountAdjustmentService {
       };
     }
 
-    const activeAdjustments = this.items.filter((adj) => adj.deletedAt === null);
     return computeValuationAdjustment(
       context.account,
       context.transactions,
-      activeAdjustments,
+      context.adjustments ?? this.items,
       input
     );
   }
 
   async recordValuation(
     input: ValuationUpdateInput,
-    context: {
-      account: Account | undefined;
-      transactions: readonly LedgerTransaction[];
-    }
+    context?: AdjustmentPreviewContext
   ): Promise<ValuationRecordResult> {
+    if (!context?.account) {
+      throw new Error("Rekening investasi tidak ditemukan.");
+    }
+
     const calculation = await this.previewValuation(input, context);
 
-    if (!calculation.ok || !context.account) {
-      throw new Error(calculation.ok ? "Rekening tidak valid." : calculation.error);
+    if (!calculation.ok) {
+      throw new Error(calculation.error);
     }
 
-    // Safety guard: block automatic persistence when entries already exist after effectiveDate.
+    // OD-5.1-05: Block backdated valuation when subsequent entries exist.
     if (calculation.hasSubsequentEntries) {
       throw new Error(
         "Sudah ada transaksi atau penyesuaian setelah tanggal efektif ini. Tinjau tanggal dan riwayat terlebih dahulu sebelum melakukan penyesuaian historis."
+      );
+    }
+
+    // TR-5.2-01 (chk_adj_amount_nonzero): Disallow zero-delta adjustments.
+    if (calculation.amountDelta === 0) {
+      throw new Error(
+        "Nilai valuasi baru sama dengan nilai tercatat saat ini; perubahan nol tidak perlu dicatat."
       );
     }
 
@@ -119,7 +120,6 @@ export class MockAccountAdjustmentService implements IAccountAdjustmentService {
       note: input.note?.trim() || null,
       createdAt: new Date().toISOString(),
       createdBy: DEFAULT_USER_ID,
-      deletedAt: null,
     };
 
     this.items = [...this.items, created];
@@ -130,18 +130,31 @@ export class MockAccountAdjustmentService implements IAccountAdjustmentService {
     };
   }
 
-  async softDelete(id: string): Promise<AccountAdjustment> {
-    const existing = this.items.find((adj) => adj.id === id);
-    if (!existing) {
-      throw new Error(`Penyesuaian rekening ${id} tidak ditemukan.`);
+  async recordCorrection(
+    input: CorrectionAdjustmentInput,
+    context?: { account?: Account }
+  ): Promise<AccountAdjustment> {
+    const validation = validateCorrectionAdjustmentInput(input, context?.account);
+    if (!validation.valid || !context?.account) {
+      throw new Error(validation.valid ? "Rekening tidak valid." : validation.errors.join(" "));
     }
 
-    const deleted: AccountAdjustment = {
-      ...existing,
-      deletedAt: new Date().toISOString(),
+    const created: AccountAdjustment = {
+      id: `adj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      userId: DEFAULT_USER_ID,
+      accountId: context.account.id,
+      adjustmentType: "CORRECTION",
+      amountDelta: input.amountDelta,
+      effectiveDate: input.effectiveDate,
+      previousValue: null,
+      newValue: null,
+      note: input.note.trim(),
+      createdAt: new Date().toISOString(),
+      createdBy: DEFAULT_USER_ID,
     };
-    this.items = this.items.map((adj) => (adj.id === id ? deleted : adj));
-    return { ...deleted };
+
+    this.items = [...this.items, created];
+    return { ...created };
   }
 
   async reset(): Promise<AccountAdjustment[]> {
