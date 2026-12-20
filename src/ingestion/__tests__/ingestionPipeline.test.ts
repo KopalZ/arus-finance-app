@@ -231,12 +231,12 @@ describe("Stage 2 & 3: Bank Jago Parser & Normalizer", () => {
     expect(outflow.rawMerchantLocation).toBe("Bandung");
     expect(outflow.rawTerminalId).toBe("A01");
     expect(outflow.rawTipAmount).toBe("Rp 0");
-    expect(outflow.rawReferenceId).toBe("9360000200430291026");
+    expect(outflow.rawReferenceId).toBe("9360000200000001026");
 
     const outflowNorm = normalizeParsedEmail(outflow);
     expect(outflowNorm.effectiveAmount).toBe(12500);
     expect(outflowNorm.transactionDate).toBe("2026-12-17");
-    expect(outflowNorm.description).toBe("GEGERKALONG AYAM D OKEH (Bandung)");
+    expect(outflowNorm.description).toBe("WARUNG MAKAN NUSANTARA (Bandung)");
   });
 
   it("normalizes Indonesian/English Rupiah and calendar dates without timezone drift", () => {
@@ -279,7 +279,7 @@ describe("Stage 4 & 5: Validation, Quarantine Routing, and Deduplication", () =>
       providerMessageId: "msg-a",
       classification: "OUTFLOW",
       bankCode: "JAGO",
-      referenceId: "9360000200430291026",
+      referenceId: "9360000200000001026",
       transactionDate: "2026-12-17",
       amount: 12500,
     });
