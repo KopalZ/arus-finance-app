@@ -4,6 +4,8 @@ import { MockAccountService } from "./accountService";
 import type { IAccountService } from "./accountService";
 import { MockAccountAdjustmentService } from "./adjustmentService";
 import type { IAccountAdjustmentService } from "./adjustmentService";
+import { MockAiAdvisorService, SupabaseAiAdvisorService } from "./aiAdvisorService";
+import type { IAiAdvisorService } from "./aiAdvisorService";
 import { MockCategoryService } from "./categoryService";
 import type { ICategoryService } from "./categoryService";
 import { profileService } from "./profileService";
@@ -22,6 +24,7 @@ export interface AppServiceRegistry {
   accountService: IAccountService;
   transactionService: ITransactionService;
   adjustmentService: IAccountAdjustmentService;
+  aiAdvisorService: IAiAdvisorService;
 }
 
 /**
@@ -42,6 +45,7 @@ export function createServiceRegistry(
       accountService: new SupabaseAccountService(),
       transactionService: new SupabaseTransactionService(),
       adjustmentService: new SupabaseAccountAdjustmentService(),
+      aiAdvisorService: new SupabaseAiAdvisorService(),
     };
   }
 
@@ -52,6 +56,7 @@ export function createServiceRegistry(
     accountService: new MockAccountService(),
     transactionService: new MockTransactionService(),
     adjustmentService: new MockAccountAdjustmentService(),
+    aiAdvisorService: new MockAiAdvisorService(),
   };
 }
 

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useOutletContext } from "react-router-dom";
 import { AccountsSummarySection } from "../components/dashboard/AccountsSummarySection";
+import { AiInsightCard } from "../components/dashboard/AiInsightCard";
 import { CashFlowChart } from "../components/dashboard/CashFlowChart";
 import { ExpenseBreakdownPanel } from "../components/dashboard/ExpenseBreakdownPanel";
 import { MetricStrip } from "../components/dashboard/MetricStrip";
@@ -44,6 +45,8 @@ export function DashboardPage() {
   return (
     <div className="w-full min-w-0 space-y-5 sm:space-y-6">
       <MetricStrip summary={summary} monthKey={activeMonthKey} />
+
+      <AiInsightCard monthKey={activeMonthKey} />
 
       <div className="grid grid-cols-1 gap-5 sm:gap-6 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-7 xl:col-span-8">

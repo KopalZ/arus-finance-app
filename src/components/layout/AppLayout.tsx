@@ -19,6 +19,7 @@ const ROUTE_TITLES: Record<string, string> = {
   "/app/transactions": "Transaksi",
   "/app/categories": "Kategori",
   "/app/reports": "Laporan",
+  "/app/advisor": "Asisten AI",
   "/app/settings": "Pengaturan",
 };
 

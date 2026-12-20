@@ -5,6 +5,7 @@ import {
   Landmark,
   LayoutDashboard,
   Settings,
+  Sparkles,
   Tags,
   X,
 } from "lucide-react";
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { to: "/app/transactions", label: "Transaksi", icon: ArrowLeftRight },
   { to: "/app/categories", label: "Kategori", icon: Tags },
   { to: "/app/reports", label: "Laporan", icon: BarChart3 },
+  { to: "/app/advisor", label: "Asisten AI", icon: Sparkles },
   { to: "/app/settings", label: "Pengaturan", icon: Settings },
 ] as const;
 

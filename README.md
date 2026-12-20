@@ -5,7 +5,7 @@
 ![Vite](https://img.shields.io/badge/Vite-8.4-646CFF?logo=vite&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL_15+_RLS-3FCF8E?logo=supabase&logoColor=white)
 ![Cloudflare Pages](https://img.shields.io/badge/Deploy-Cloudflare_Pages-F38020?logo=cloudflarepages&logoColor=white)
-![Vitest](https://img.shields.io/badge/Vitest-69%2F69_Passed-6E9F18?logo=vitest&logoColor=white)
+![Vitest](https://img.shields.io/badge/Vitest-73%2F73_Passed-6E9F18?logo=vitest&logoColor=white)
 
 **Arus** is a multi-user personal finance ledger and accounting-integrity web application built around strict PostgreSQL Row Level Security, deterministic pure-TypeScript balance computation, and a governed 5-stage rule-based email ingestion pipeline for Indonesian banking notifications (Bank Jago & QRIS).
 
@@ -16,13 +16,9 @@
 ## Live Demo & Preview
 
 - **Live Demo:** https://arus-finance-app.pages.dev/
-- **Demo Access:** Create a free account via `/register` (email verification supported), or configure a dedicated demo account below:
-  - Email: `<DEMO_EMAIL_PLACEHOLDER>`
-  - Password: `<DEMO_PASSWORD_PLACEHOLDER>`
-  - *(Replace or remove these placeholders before sharing publicly if you prefer self-signup only.)*
+- **Access:** Register a free personal account directly at `/register` (email verification supported).
 
-> **Screenshot placeholder:** Save a dashboard capture at `docs/assets/arus-dashboard.png` (not yet added to this repository) and uncomment the line below:
-> `<!-- ![Arus Dashboard](docs/assets/arus-dashboard.png) -->`
+![Arus Dashboard](docs/assets/arus-dashboard.png)
 
 ---
 
@@ -71,17 +67,23 @@
 - Complete 5-stage Bank Jago & QRIS rule-based email ingestion module (`src/ingestion/`), including EN/ID date parsing, Rupiah normalization (`Rp105.359`, `Rp 12.500`, `Rp 1.250.000,50`, QRIS tip handling), structured quarantine routing, and dual-key deduplication.
 - Reproducible 42-email ground-truth evaluation corpus and automated benchmark suite.
 
+### Implemented & Ready for Edge Deployment — AI Financial Advisor (Gemini API)
+- Daily per-user quota tracking and monthly insight cache schema (`supabase/sql/06_ai_advisor_usage.sql`, `FORCE ROW LEVEL SECURITY`).
+- Pure PII-free context anonymizer (`src/ai/advisorContext.ts`) with `maskSensitiveDigits()` stripping account/reference numbers (`>= 8` digits) while preserving ISO dates and deterministic `BigInt`-cent aggregates.
+- Supabase Edge Function (`supabase/functions/ai-advisor/index.ts`) supporting cached `mode: "insight"` and interactive `mode: "chat"` via Gemini REST API (`gemini-2.5-flash`), JWT auth verification, and strict CORS.
+- Dual-mode frontend service (`src/services/aiAdvisorService.ts`), Dashboard **Ringkasan AI** card, and **Asisten AI** page (`/app/advisor`) with XSS-safe markdown-lite rendering and offline mock support.
+
 ### Roadmap
 - **Gmail OAuth 2.0 Edge Function:** Server-side `gmail.readonly` token vaulting, scheduled sync, and live write path into `processing_logs` / `quarantine_queue` / `transactions` (`source_type = 'GMAIL'`).
 - **Supabase Realtime Notifications:** Live in-app alerts for newly ingested transactions and pending quarantine reviews.
-- **AI Financial Advisor (Gemini):** Read-only spending analysis and anomaly commentary layered strictly on top of verified ledger aggregates.
+- **Production Deployment of `ai-advisor` Edge Function:** Set `GEMINI_API_KEY` server secret and execute `supabase/sql/06_ai_advisor_usage.sql` on Supabase Cloud.
 
 ---
 
 ## Verification & Benchmark Results
 
 ### Automated Checks
-- **Unit & Integration Tests (`npm test -- --run`):** **69 / 69 passed** (10 Vitest test suites)
+- **Unit & Integration Tests (`npm test -- --run`):** **73 / 73 passed** (11 Vitest test suites)
 - **TypeScript Strict Check (`npx tsc -b --noEmit`):** **0 errors**
 - **ESLint (`npm run lint`):** **0 errors, 0 warnings**
 - **Production Build (`npm run build`):** Passed (`tsc -b && vite build`, `dist/_redirects` verified, zero secret keys in bundle)
@@ -121,8 +123,12 @@ Corpus composition: `12 INFLOW`, `12 OUTFLOW` (including QRIS, positive tips, an
 │   ├── 02_triggers_and_rpc.sql   # Guards, deterministic row locking, record_investment_valuation RPC
 │   ├── 03_rls_and_privileges.sql # FORCE RLS, column-level GRANTs, least-privilege policies
 │   ├── 04_verify_security_and_invariants.sql # RLS & accounting invariant verification queries
-│   └── 05_ingestion_lineage.sql  # DAMA-DMBOK2 email metadata, lineage, quarantine, notifications
+│   ├── 05_ingestion_lineage.sql  # DAMA-DMBOK2 email metadata, lineage, quarantine, notifications
+│   └── 06_ai_advisor_usage.sql   # AI daily quota tracking & monthly insight cache (FORCE RLS)
+├── supabase/functions/
+│   └── ai-advisor/               # Gemini REST Edge Function (insight cache + interactive chat)
 ├── src/
+│   ├── ai/                       # PII-free anonymized financial snapshot builder & unit tests
 │   ├── app/                      # Router & top-level shell
 │   ├── components/               # UI primitives, auth guards, accounts, transactions, charts
 │   ├── config/                   # Brand config, data provider mode, feature flags
@@ -163,7 +169,7 @@ Corpus composition: `12 INFLOW`, `12 OUTFLOW` (including QRIS, positive tips, an
 
 ### Verification Commands
 ```bash
-npm test -- --run      # Run all 69 Vitest tests & Bank Jago 42-email benchmark
+npm test -- --run      # Run all 73 Vitest tests, AI advisor tests & Bank Jago 42-email benchmark
 npx tsc -b --noEmit    # Strict TypeScript check
 npm run lint           # ESLint
 npm run build          # TypeScript + Vite production build
